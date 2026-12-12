@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NUSAPOS</string>
+    <string name="title_activity_main">NUSAPOS</string>
+    <string name="package_name">com.nusapos.app</string>
+    <string name="custom_url_scheme">com.nusapos.app</string>
+</resources>

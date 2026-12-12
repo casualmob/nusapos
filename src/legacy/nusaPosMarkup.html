@@ -1,0 +1,1178 @@
+    <div id="offline-indicator" class="offline-indicator">
+        <i class="fas fa-wifi-slash mr-1"></i> OFFLINE
+    </div>
+
+    <div id="loading-overlay" class="hidden">
+        <div class="flex flex-col items-center text-center px-6 max-w-sm">
+            <i class="fa-solid fa-circle-notch fa-spin text-4xl text-blue-600 mb-3"></i>
+            <p class="font-bold text-gray-700 animate-pulse" id="loading-text">Memproses Data...</p>
+        </div>
+    </div>
+
+    <div id="print-area" class="hidden text-black font-mono text-sm p-2 bg-white"></div>
+
+    <!-- ========== KASIR LOGIN GATE (PER CABANG) ========== -->
+    <div id="view-login-kasir" class="fixed inset-0 z-[55] bg-gray-50 flex justify-center items-center p-4 sm:p-6 overflow-y-auto">
+        <div class="bg-white w-full max-w-[380px] md:max-w-[780px] rounded-2xl shadow-xl border border-gray-100 overflow-hidden grid grid-cols-1 md:grid-cols-2 my-auto">
+            <!-- Brand Panel (Top banner on mobile, Left column on tablet/desktop) -->
+            <div class="relative bg-[#105BFF] overflow-hidden h-[154px] sm:h-[164px] md:h-auto md:min-h-[430px] flex flex-col justify-center md:justify-end">
+                <!-- Desktop / Tablet Oversized Slanted N Ribbon -->
+                <svg viewBox="0 0 380 400" preserveAspectRatio="xMinYMin slice" class="hidden md:block absolute inset-0 w-full h-full pointer-events-none select-none" aria-hidden="true">
+                    <path fill="#FFFFFF" d="M 345 -10 L 241 254 Q 230 282 200 282 L 135 282 Q 107 282 96 256 L 73 202 L -4 398 L -25 398 L -25 148 L 0 84 Q 10 58 38 58 L 116 58 Q 144 58 155 84 L 176 134 L 233 -10 Z" />
+                </svg>
+
+                <!-- Mobile Oversized Slanted N Ribbon (Left Side) -->
+                <svg viewBox="0 28 380 286" preserveAspectRatio="xMinYMid meet" class="block md:hidden absolute inset-y-0 left-0 h-full w-[66%] pointer-events-none select-none" aria-hidden="true">
+                    <path fill="#FFFFFF" d="M 345 -10 L 241 254 Q 230 282 200 282 L 135 282 Q 107 282 96 256 L 73 202 L -4 398 L -25 398 L -25 148 L 0 84 Q 10 58 38 58 L 116 58 Q 144 58 155 84 L 176 134 L 233 -10 Z" />
+                </svg>
+
+                <!-- Mobile Brand Text (Right Side, Vertically Centered) -->
+                <div class="relative z-10 flex md:hidden flex-col justify-center pl-[61%] pr-4 text-left">
+                    <span class="text-[15px] italic font-semibold tracking-wide text-white leading-tight">NUSAPOS</span>
+                    <span class="text-[10px] font-medium text-white/90 leading-tight mt-0.5">© 2026 eight studio</span>
+                </div>
+
+                <!-- Desktop / Tablet Brand Footer -->
+                <div class="relative z-10 hidden md:flex items-center justify-between px-6 pb-4 pt-2">
+                    <span class="text-[15px] italic font-semibold tracking-wide text-white leading-none">NUSAPOS</span>
+                    <span class="text-[11px] font-medium text-white/90 leading-none">© 2026 eight studio</span>
+                </div>
+            </div>
+
+            <!-- Form Panel (Bottom on mobile, Right column on tablet/desktop) -->
+            <div class="bg-white px-6 py-7 sm:px-7 sm:py-8 md:px-9 md:py-10 flex flex-col justify-center">
+            <form onsubmit="event.preventDefault(); app.submitKasirLogin();" class="space-y-4">
+                <div>
+                    <label for="login-username" class="block text-xs font-bold text-gray-500 mb-1">Username Cabang</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                            <i class="fa-solid fa-store text-sm"></i>
+                        </span>
+                        <input type="text" id="login-username" autocomplete="username" placeholder="Masukkan username cabang" class="w-full pl-10 pr-3 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                    </div>
+                </div>
+
+                <div>
+                    <label for="login-password" class="block text-xs font-bold text-gray-500 mb-1">Password</label>
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-gray-400">
+                            <i class="fa-solid fa-key text-sm"></i>
+                        </span>
+                        <input type="password" id="login-password" autocomplete="current-password" placeholder="Masukkan password cabang" class="w-full pl-10 pr-10 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition">
+                        <button type="button" onclick="app.toggleLoginPassword()" class="absolute inset-y-0 right-0 pr-3.5 flex items-center text-gray-400 hover:text-gray-600" aria-label="Tampilkan Password">
+                            <i id="login-pass-icon" class="fa-solid fa-eye text-sm"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="login-error-msg" class="hidden p-3 rounded-xl bg-red-50 border border-red-100 text-xs font-bold text-red-600 text-center"></div>
+
+                <button type="submit" id="btn-kasir-login" class="w-full py-3.5 bg-[#105BFF] hover:bg-blue-700 text-white rounded-xl font-bold text-sm shadow-lg shadow-blue-200 transition active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer">
+                    <i class="fa-solid fa-right-to-bracket"></i>
+                    <span>Masuk Kasir</span>
+                </button>
+            </form>
+
+            <button type="button" id="btn-login-google-signin" onclick="app.openGoogleSignInFromLogin()" class="mt-3 w-full py-3 px-4 bg-white hover:bg-gray-50 active:bg-gray-100 text-gray-800 border border-gray-300 rounded-xl font-semibold text-sm shadow-xs transition flex items-center justify-center gap-2.5 cursor-pointer">
+                <svg viewBox="0 0 48 48" class="w-4 h-4 shrink-0" aria-hidden="true">
+                    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+                </svg>
+                <span>Masuk dengan Google</span>
+            </button>
+
+            <div class="text-center mt-3.5 text-xs text-gray-500">
+                <span>Belum punya akun?</span>
+                <button type="button" id="btn-login-register" onclick="app.openRegisterFromLogin()" class="bg-transparent border-0 p-0 ml-1 text-xs font-semibold text-[#105BFF] hover:text-blue-700 hover:underline cursor-pointer">
+                    Daftar disini
+                </button>
+            </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========== KASIR MODE ========== -->
+    <div id="app-kasir" class="h-full w-full hidden">
+        <!-- App Container -->
+        <div class="flex h-full w-full max-w-full flex-col md:flex-row overflow-hidden">
+            
+            <!-- Main Content Area -->
+            <main class="flex-1 min-w-0 relative overflow-hidden flex flex-col h-full order-first md:order-last">
+                
+                <!-- VIEW: KASIR (POS) -->
+                <div id="view-pos" class="view-section absolute inset-0 w-full max-w-full flex flex-col md:flex-row bg-gray-50 overflow-hidden">
+                    <!-- Product Section -->
+                    <div class="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+                        <div class="bg-white p-4 border-b border-gray-200 flex flex-col gap-3">
+                          <div class="relative w-full flex items-center gap-2">
+    <div class="relative flex-1">
+        <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+            <i class="fa-solid fa-search text-gray-400"></i>
+        </div>
+        <input type="text" id="search-product" placeholder="Cari menu atau scan barcode..." 
+            oninput="app.filterProducts()" onkeydown="app.handleSearchEnter(event)" 
+            class="block w-full h-12 pl-10 pr-4 bg-gray-100 border-none rounded-xl focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all text-sm shadow-inner">
+    </div>
+    
+    <button onclick="app.openCameraScan('pos')" 
+        title="Scan Barcode Kamera"
+        class="w-12 h-12 bg-blue-600 text-white rounded-xl shadow-lg shadow-blue-200 hover:bg-blue-700 active:scale-95 transition flex items-center justify-center shrink-0">
+        <i class="fa-solid fa-qrcode text-lg"></i>
+    </button>
+</div>
+                            <div class="flex gap-2 overflow-x-auto w-full pb-1" id="category-pills"></div>
+                        </div>
+
+                        <div class="flex-1 overflow-y-auto p-4 bg-gray-50">
+                            <div id="empty-product-msg" class="hidden flex flex-col items-center justify-center h-64 text-gray-400">
+                                <i class="fa-solid fa-box-open text-4xl mb-2"></i>
+                                <p class="mb-2 font-medium text-gray-500">Belum ada produk tersedia</p>
+                                <p class="text-xs">Tambahkan produk melalui Menu Admin &rarr; Produk &amp; Stok.</p>
+                            </div>
+                            <div id="product-grid" class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 pb-24 md:pb-0"></div>
+                        </div>
+                    </div>
+
+                    <!-- Cart Section -->
+                    <div class="w-full md:w-[340px] lg:w-[380px] bg-white border-l border-gray-200 flex flex-col h-[40%] md:h-full shadow-2xl md:shadow-none z-20 rounded-t-3xl md:rounded-none flex-shrink-0">
+                        <div class="p-3 border-b border-gray-100 flex justify-between items-center bg-white rounded-t-3xl md:rounded-none gap-2">
+                            <button onclick="app.toggleBillingList()" class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex-shrink-0 flex items-center justify-center hover:bg-blue-100">
+                                <i class="fa-solid fa-receipt"></i>
+                            </button>
+                            
+                            <div class="flex bg-gray-100 p-1 rounded-lg flex-1">
+                                <button onclick="app.setOrderType('dine-in')" id="btn-dine-in" class="flex-1 py-1.5 text-xs font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all whitespace-nowrap">Dine In</button>
+                                <button onclick="app.setOrderType('take-away')" id="btn-take-away" class="flex-1 py-1.5 text-xs font-bold rounded-md text-gray-500 hover:text-gray-700 transition-all whitespace-nowrap">Take Away</button>
+                            </div>
+
+                            <div class="flex gap-2 flex-shrink-0">
+                                <button onclick="app.openCustomerListModal()" class="w-9 h-9 rounded-full bg-gray-50 text-gray-500 hover:bg-gray-100 flex items-center justify-center" title="Daftar Pelanggan">
+                                    <i class="fa-solid fa-user-plus"></i>
+                                </button>
+                                <button onclick="app.clearCart()" class="w-9 h-9 rounded-full bg-red-50 text-red-500 hover:bg-red-100 flex items-center justify-center" title="Kosongkan">
+                                    <i class="fa-solid fa-trash-can"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="flex-1 overflow-y-auto overflow-x-hidden p-3 md:p-4 space-y-2 md:space-y-3 bg-white" id="cart-items"></div>
+
+                        <div id="customer-name-bar" class="hidden px-4 py-1 bg-yellow-50 text-yellow-700 text-xs font-medium flex justify-between items-center">
+                            <span id="cust-name-val">Customer</span>
+                            <button onclick="app.removeCustomer()" class="text-yellow-800"><i class="fa-solid fa-times"></i></button>
+                        </div>
+
+                        <div class="p-4 bg-white border-t border-gray-200 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+                            <div class="flex gap-3 mb-3">
+                                <button onclick="app.openSaveBillModal()" class="flex-1 py-3 bg-blue-50 text-blue-600 rounded-xl text-sm font-bold hover:bg-blue-100 border border-blue-100">Simpan</button>
+                                <button onclick="app.toggleSplitMode()" id="btn-split" class="flex-1 py-3 bg-purple-50 text-purple-600 rounded-xl text-sm font-bold hover:bg-purple-100 border border-purple-100">Split Bill</button>
+                            </div>
+
+                            <button onclick="app.openPaymentModal()" class="w-full bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl shadow-lg shadow-blue-200 flex justify-between items-center transition-transform active:scale-95">
+                                <span class="font-medium text-sm">Bayar</span>
+                                <span class="font-bold text-lg" id="total-price-display">Rp 0</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- VIEW: RIWAYAT (HISTORY) -->
+                <div id="view-history" class="view-section hidden absolute inset-0 bg-gray-100 p-4 md:p-8 pb-24 md:pb-8 overflow-y-auto">
+                    <div class="max-w-4xl mx-auto">
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-6">
+                            <div>
+                                <h2 class="text-2xl font-bold text-gray-800">Riwayat Transaksi</h2>
+                                <p id="history-pending-badge" class="text-xs font-semibold text-orange-600 mt-0.5 hidden">0 data menunggu sinkronisasi Drive</p>
+                            </div>
+                            <button type="button" id="btn-history-sync-now" onclick="app.syncData()" class="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs shadow-sm transition flex items-center gap-2">
+                                <i class="fa-solid fa-cloud-arrow-up"></i>
+                                <span>Sinkronkan Drive</span>
+                            </button>
+                        </div>
+                        <div class="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-sm text-gray-600">
+                                    <thead class="bg-gray-50 border-b border-gray-200 text-xs uppercase font-semibold text-gray-500">
+                                        <tr>
+                                            <th class="px-6 py-4">ID</th>
+                                            <th class="px-6 py-4">Waktu</th>
+                                            <th class="px-6 py-4">Metode</th>
+                                            <th class="px-6 py-4 text-right">Total</th>
+                                            <th class="px-6 py-4 text-center">Status</th>
+                                            <th class="px-6 py-4 text-center">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="history-list" class="divide-y divide-gray-100"></tbody>
+                                </table>
+                            </div>
+                            <div id="history-pagination"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- VIEW: SHIFT -->
+                <div id="view-shift" class="view-section hidden absolute inset-0 bg-gray-50 overflow-y-auto p-4 md:p-8 pb-24 md:pb-8">
+                    <div class="max-w-6xl mx-auto min-h-full flex flex-col">
+                        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4">
+                            <div>
+                                <h2 class="text-2xl font-bold text-gray-800 flex items-center gap-2">
+                                    <i class="fa-solid fa-stopwatch text-blue-600"></i> Manajemen Shift
+                                </h2>
+                                <p class="text-sm text-gray-500 mt-1" id="shift-header-date">--</p>
+                            </div>
+                            <div onclick="app.requestBranchChange()" class="flex items-center gap-3 bg-white p-2 rounded-xl shadow-sm border border-gray-200 cursor-pointer hover:bg-blue-50 transition-colors group">
+                                <div class="text-right px-2">
+                                    <p class="text-[10px] text-gray-400 font-bold uppercase tracking-wider group-hover:text-blue-500">Cabang Aktif</p>
+                                    <p class="text-sm font-bold text-gray-800 group-hover:text-blue-700" id="current-branch-name">Pusat</p>
+                                </div>
+                                <div class="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center text-gray-400 group-hover:bg-blue-100 group-hover:text-blue-600 transition-colors">
+                                    <i class="fa-solid fa-pen"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="shift-content-area" class="flex-1"></div>
+                    </div>
+                </div>
+
+                <!-- VIEW: SETTINGS -->
+                <div id="view-settings" class="view-section hidden absolute inset-0 bg-gray-50 overflow-y-auto p-4 md:p-8 pb-24 md:pb-8">
+                    <div class="max-w-4xl mx-auto">
+                        <h2 class="text-2xl font-bold text-gray-800 mb-6 flex items-center gap-2">
+                            <i class="fa-solid fa-cog text-blue-600"></i> Pengaturan
+                        </h2>
+
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <!-- Bluetooth Printer -->
+                            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                                <div class="flex items-center gap-4 mb-4">
+                                    <div class="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600">
+                                        <i class="fa-brands fa-bluetooth text-2xl"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-gray-800">Printer Bluetooth</h3>
+                                        <p class="text-xs text-gray-500">Koneksi printer thermal</p>
+                                    </div>
+                                </div>
+                                <p class="text-sm text-gray-600 mb-6">Hubungkan perangkat printer thermal Bluetooth untuk mencetak struk transaksi secara langsung.</p>
+                                
+                                <button onclick="BLE.connect()" id="btn-connect-printer" class="w-full py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-bold hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition flex items-center justify-center gap-2">
+                                    <i class="fa-brands fa-bluetooth" id="icon-bt"></i>
+                                    <span id="status-bt">Hubungkan Printer</span>
+                                </button>
+                            </div>
+
+                            <!-- Admin Access -->
+                            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+                                <div class="flex items-center gap-4 mb-4">
+                                    <div class="w-12 h-12 rounded-full bg-red-50 flex items-center justify-center text-red-600">
+                                        <i class="fa-solid fa-user-shield text-2xl"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-gray-800">Akses Admin</h3>
+                                        <p class="text-xs text-gray-500">Pengaturan tingkat lanjut</p>
+                                    </div>
+                                </div>
+                                <p class="text-sm text-gray-600 mb-6">Masuk ke mode admin untuk mengelola produk, stok kamera, laporan lengkap, dan pengaturan cabang.</p>
+                                
+                                <button onclick="app.switchToAdminMode()" class="w-full py-3 bg-white border border-gray-200 text-gray-600 rounded-xl font-bold hover:bg-red-50 hover:text-red-600 hover:border-red-200 transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-lock"></i>
+                                    <span>Masuk Menu Admin</span>
+                                </button>
+                            </div>
+
+                            <!-- Sinkronisasi Google Drive (Akses cepat HP & Desktop) -->
+                            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 md:col-span-2">
+                                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                    <div class="flex items-center gap-4">
+                                        <div class="w-12 h-12 rounded-full bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
+                                            <i class="fa-brands fa-google-drive text-2xl"></i>
+                                        </div>
+                                        <div>
+                                            <h3 class="font-bold text-gray-800">Sinkronisasi Google Drive</h3>
+                                            <p id="kasir-gdrive-status-text" class="text-xs text-gray-500">Kirim transaksi, stok &amp; laporan Spreadsheet ke Google Drive</p>
+                                        </div>
+                                    </div>
+                                    <span id="kasir-sync-pending-badge" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">Tersinkron</span>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <button type="button" id="btn-kasir-sync-now" onclick="app.syncData()" class="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-sm transition flex items-center justify-center gap-2 shadow-sm">
+                                        <i class="fa-solid fa-rotate"></i>
+                                        <span>Sinkronkan Sekarang</span>
+                                    </button>
+                                    <button type="button" id="btn-kasir-open-gdrive" onclick="app.openGoogleDriveCenter('cashier', 'backup')" class="w-full py-3 bg-white border border-gray-200 text-gray-700 rounded-xl font-bold text-sm hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-cloud-arrow-up"></i>
+                                        <span>Pusat Backup Drive</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Akun Cabang & Kasir (Dikelola Admin) -->
+                            <div class="bg-white p-6 rounded-2xl shadow-sm border border-gray-100 md:col-span-2">
+                                <div class="flex items-center gap-4 mb-4">
+                                    <div class="w-12 h-12 rounded-full bg-emerald-50 flex items-center justify-center text-emerald-600">
+                                        <i class="fa-solid fa-id-badge text-xl"></i>
+                                    </div>
+                                    <div>
+                                        <h3 class="font-bold text-gray-800">Akun Cabang &amp; Kasir</h3>
+                                        <p class="text-xs text-gray-500">Identitas sesi aktif (dikelola Admin)</p>
+                                    </div>
+                                </div>
+                                <div class="bg-gray-50 border border-gray-100 rounded-xl p-3.5 mb-4 space-y-1.5 text-xs">
+                                    <div class="flex justify-between"><span class="text-gray-500">Cabang</span><span id="kasir-acc-branch" class="font-bold text-gray-800">Pusat</span></div>
+                                    <div class="flex justify-between"><span class="text-gray-500">Username</span><span id="kasir-acc-username" class="font-mono font-bold text-gray-700">pusat</span></div>
+                                    <div class="flex justify-between"><span class="text-gray-500">Terminal / Kasir</span><span id="kasir-acc-terminal" class="font-bold text-blue-600">K01 • Kasir</span></div>
+                                </div>
+                                <button type="button" onclick="app.logoutKasir()" id="btn-kasir-logout" class="w-full py-3 bg-white border border-gray-200 text-red-600 rounded-xl font-bold hover:bg-red-50 hover:border-red-200 transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-right-from-bracket"></i>
+                                    <span>Keluar / Ganti Akun Cabang</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Main Sidebar Navigation -->
+            <nav class="bg-white w-full md:w-24 lg:w-28 border-t md:border-t-0 md:border-r border-gray-200 flex md:flex-col justify-between items-center md:py-6 shadow-[0_-1px_2px_0_rgba(0,0,0,0.05)] md:shadow-sm z-50 shrink-0 order-last md:order-first md:relative md:h-full md:overflow-y-auto scrollbar-hide h-[70px] overflow-hidden">
+
+                <!-- Logo -->
+                <div class="hidden md:flex flex-col items-center mb-8">
+                    <div class="w-12 h-12 bg-blue-600 rounded-xl flex items-center justify-center text-white font-bold text-xl shadow-lg shadow-blue-200 overflow-hidden">
+                        <img id="kasir-logo-img" class="w-full h-full object-cover hidden" src="" alt="Logo">
+                        <span id="kasir-logo-text">N</span>
+                    </div>
+                    <span id="sidebar-terminal-badge" class="mt-1.5 text-[10px] font-mono font-bold text-gray-400">K01</span>
+                </div>
+
+                <!-- Menu Items -->
+               <div class="flex md:flex-col w-full md:w-auto justify-around md:justify-start items-center px-2 md:px-0 gap-1 md:space-y-4 h-full md:h-auto shrink-0">
+                    <button onclick="app.nav('pos')" id="nav-pos" class="nav-btn group flex flex-col items-center justify-center p-2 rounded-xl text-blue-600 bg-blue-50 transition-all w-16 md:w-full">
+                        <i class="fa-solid fa-cash-register text-xl md:text-xl mb-1"></i><span class="text-[10px] font-medium leading-none">Kasir</span>
+                    </button>
+                    <button onclick="app.nav('history')" id="nav-history" class="nav-btn group flex flex-col items-center justify-center p-2 rounded-xl text-gray-400 hover:text-blue-500 hover:bg-gray-50 transition-all w-16 md:w-full">
+                        <i class="fa-solid fa-clock-rotate-left text-xl md:text-xl mb-1"></i><span class="text-[10px] font-medium leading-none">Riwayat</span>
+                    </button>
+                    <button onclick="app.nav('shift')" id="nav-shift" class="nav-btn group flex flex-col items-center justify-center p-2 rounded-xl text-gray-400 hover:text-blue-500 hover:bg-gray-50 transition-all w-16 md:w-full">
+                        <i class="fa-solid fa-user-clock text-xl md:text-xl mb-1"></i><span class="text-[10px] font-medium leading-none">Shift</span>
+                    </button>
+                    <button onclick="app.nav('settings')" id="nav-settings" class="nav-btn group flex flex-col items-center justify-center p-2 rounded-xl text-gray-400 hover:text-blue-500 hover:bg-gray-50 transition-all w-16 md:w-full">
+                        <i class="fa-solid fa-cog text-xl md:text-xl mb-1"></i><span class="text-[10px] font-medium leading-none">Settings</span>
+                    </button>
+                </div>
+
+                <!-- Network Status -->
+                <div class="flex md:flex-col items-center mt-0 md:mt-auto cursor-pointer hover:opacity-75 transition-opacity px-3 md:px-0 md:pb-4 border-l md:border-l-0 md:border-t border-gray-100 md:pt-4 flex-shrink-0 bg-white z-10 h-full md:h-auto justify-center hidden md:flex" onclick="app.syncData()" title="Klik untuk sinkronisasi">
+                    <div id="network-indicator" class="w-3 h-3 rounded-full bg-green-500 shadow-sm transition-colors duration-300"></div>
+                    <span id="network-text" class="hidden md:block text-[10px] text-green-600 mt-1 font-bold">Online</span>
+                    <span id="pending-count" class="text-[9px] text-orange-500 font-bold hidden ml-1 md:ml-0">0</span>
+                </div>
+            </nav>
+        </div>
+    </div>
+
+    <!-- ========== ADMIN MODE ========== -->
+    <div id="app-admin" class="h-full w-full hidden">
+        <!-- MAIN ADMIN INTERFACE -->
+        <div id="view-admin" class="flex h-full w-full overflow-hidden relative">
+            <div id="admin-sidebar-backdrop" onclick="app.closeAdminSidebar()" class="fixed inset-0 bg-black/40 backdrop-blur-[1px] z-20 hidden md:hidden"></div>
+            <!-- Sidebar -->
+            <div id="admin-sidebar" class="w-64 bg-white border-r border-gray-200 flex flex-col shrink-0 overflow-y-auto z-30 md:z-20 transition-all duration-300 h-full shadow-sm fixed md:relative top-0 left-0 transform -translate-x-full md:translate-x-0">
+                <div id="admin-sidebar-header" class="p-6 border-b border-gray-100 flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-gray-800 flex items-center gap-2 whitespace-nowrap overflow-hidden">
+                        <div class="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center text-xs font-bold overflow-hidden shrink-0 shadow-sm">
+                            <img id="sidebar-logo-img" class="w-full h-full object-cover hidden" src="">
+                            <span id="sidebar-logo-text">N</span>
+                        </div>
+                        <span>Administrator</span>
+                    </h2>
+                    <button onclick="app.toggleAdminSidebar()" class="md:hidden w-8 h-8 rounded-full bg-gray-50 hover:bg-gray-200 flex items-center justify-center text-gray-500 transition"><i class="fa-solid fa-times"></i></button>
+                    <button onclick="app.toggleAdminSidebar()" class="hidden md:flex w-8 h-8 rounded-full bg-gray-50 hover:bg-gray-200 items-center justify-center text-gray-500 transition"><i class="fa-solid fa-chevron-left" id="btn-admin-collapse-icon"></i></button>
+                </div>
+                
+                <nav class="flex-1 p-3 space-y-1">
+                    <button onclick="app.switchAdminTab('dashboard')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-dashboard">
+                        <i class="fa-solid fa-chart-line w-5 text-center"></i> <span class="sidebar-text">Dashboard</span>
+                    </button>
+                    <button onclick="app.switchAdminTab('products')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-products">
+                        <i class="fa-solid fa-box w-5 text-center"></i> <span class="sidebar-text">Inventori Produk</span>
+                    </button>
+                    <button onclick="app.switchAdminTab('vouchers')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-vouchers">
+                        <i class="fa-solid fa-ticket w-5 text-center"></i> <span class="sidebar-text">Voucher</span>
+                    </button>
+                    <button onclick="app.switchAdminTab('approval')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-approval">
+                        <i class="fa-solid fa-check-double w-5 text-center"></i> <span class="sidebar-text">Approval Batal</span>
+                        <span id="badge-approval" class="hidden bg-red-500 text-white text-[10px] px-1.5 py-0.5 rounded-full ml-auto shadow-sm font-bold">0</span>
+                    </button>
+                    <button onclick="app.switchAdminTab('customers')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-customers">
+                        <i class="fa-solid fa-users w-5 text-center"></i> <span class="sidebar-text">Pelanggan</span>
+                    </button>
+                    <button onclick="app.switchAdminTab('reports')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-reports">
+                        <i class="fa-solid fa-file-invoice w-5 text-center"></i> <span class="sidebar-text">Laporan</span>
+                    </button>
+                    <button onclick="app.switchAdminTab('branch_monitor')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-branch_monitor">
+                        <i class="fa-solid fa-satellite-dish w-5 text-center text-blue-600"></i> <span class="sidebar-text">Pantau Cabang</span>
+                    </button>
+                    <div class="pt-4 mt-4 border-t border-gray-100">
+                        <p class="px-3 text-[10px] font-bold text-gray-400 uppercase mb-2 section-label tracking-wider">Pengaturan</p>
+                        <button onclick="app.switchAdminTab('settings_store')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-settings_store">
+                            <i class="fa-solid fa-store w-5 text-center"></i> <span class="sidebar-text">Toko & Akun</span>
+                        </button>
+                        <button onclick="app.switchAdminTab('settings_receipt')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-settings_receipt">
+                            <i class="fa-solid fa-receipt w-5 text-center"></i> <span class="sidebar-text">Format Struk</span>
+                        </button>
+                        <button onclick="app.switchAdminTab('storage')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-storage">
+                            <i class="fa-solid fa-database w-5 text-center"></i> <span class="sidebar-text">Penyimpanan &amp; Backup</span>
+                        </button>
+                    </div>
+                </nav>
+                <div class="p-4 border-t border-gray-200">
+                    <button onclick="app.switchToKasirMode()" class="w-full flex items-center justify-center gap-2 px-4 py-2.5 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition text-sm font-bold overflow-hidden shadow-sm border border-red-100 mb-3">
+                        <i class="fa-solid fa-right-from-bracket"></i> <span class="sidebar-text">Kembali ke Kasir</span>
+                    </button>
+                    
+                    <button onclick="app.openBluetoothModal()" id="btn-status" class="w-full flex items-center justify-between gap-2 px-4 py-2.5 bg-white text-gray-700 rounded-lg hover:bg-gray-50 transition text-sm font-bold overflow-hidden shadow-sm border border-gray-200">
+                        <div class="flex items-center gap-2">
+                            <div id="status-indicator" class="w-2.5 h-2.5 rounded-full bg-green-500 status-pulse"></div>
+                            <span class="sidebar-text" id="status-text">Online</span>
+                        </div>
+                        <i class="fa-brands fa-bluetooth text-blue-500" id="bt-icon-status"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Admin Content Area -->
+            <main class="flex-1 min-w-0 overflow-y-auto overflow-x-hidden p-4 pt-16 md:p-8 bg-gray-50 h-full relative" id="admin-content-area">
+                 <!-- Mobile Toggle Button -->
+                 <button onclick="app.toggleAdminSidebar()" aria-label="Buka Menu Admin" class="md:hidden fixed top-4 left-4 z-10 w-10 h-10 bg-white rounded-full shadow-lg flex items-center justify-center text-gray-600 border border-gray-200">
+                    <i class="fa-solid fa-bars"></i>
+                </button>
+                <!-- Dynamic Content -->
+            </main>
+        </div>
+    </div>
+
+    <!-- ========== MODALS (Shared) ========== -->
+    
+    <!-- Admin Auth -->
+    <div id="modal-admin" class="fixed inset-0 z-[80] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onclick="document.getElementById('modal-admin').classList.add('hidden')">
+    <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl transition-all" onclick="event.stopPropagation()">
+        
+        <div class="flex flex-col justify-center">
+            <h3 class="font-bold text-gray-800 mb-4 text-center">Admin PIN</h3>
+            <div class="mb-6 w-full">
+                <input type="password" id="admin-pin" readonly class="w-full text-center text-3xl font-bold tracking-widest py-2 border-b-2 border-blue-500 outline-none bg-transparent" placeholder="****">
+            </div>
+        </div>
+
+        <div class="flex flex-col">
+            <div class="grid grid-cols-3 gap-3 mb-0">
+                <button type="button" onclick="app.adminNumpad(1)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">1</button>
+                <button type="button" onclick="app.adminNumpad(2)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">2</button>
+                <button type="button" onclick="app.adminNumpad(3)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">3</button>
+                <button type="button" onclick="app.adminNumpad(4)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">4</button>
+                <button type="button" onclick="app.adminNumpad(5)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">5</button>
+                <button type="button" onclick="app.adminNumpad(6)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">6</button>
+                <button type="button" onclick="app.adminNumpad(7)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">7</button>
+                <button type="button" onclick="app.adminNumpad(8)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">8</button>
+                <button type="button" onclick="app.adminNumpad(9)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">9</button>
+                <button type="button" onclick="app.adminNumpad('clr')" class="py-3 bg-red-50 text-red-500 rounded-lg font-bold hover:bg-red-100 active:scale-95 transition cursor-pointer">C</button>
+                <button type="button" onclick="app.adminNumpad(0)" class="py-3 bg-gray-50 rounded-lg font-bold text-lg hover:bg-gray-100 active:scale-95 transition cursor-pointer">0</button>
+                <button type="button" id="btn-verify-admin" onclick="app.verifyAdmin()" aria-label="Verifikasi PIN Admin" class="py-3 bg-blue-600 text-white rounded-lg font-bold shadow-lg hover:bg-blue-700 active:scale-95 transition cursor-pointer"><i class="fa-solid fa-arrow-right"></i></button>
+            </div>
+
+            <button type="button" id="btn-admin-pin-cancel" onclick="document.getElementById('modal-admin').classList.add('hidden')" class="w-full py-2.5 mt-4 text-gray-500 text-xs font-bold hover:text-gray-700 border border-gray-200 rounded-xl bg-gray-50 hover:bg-gray-100 transition cursor-pointer">
+                Batal
+            </button>
+        </div>
+    </div>
+</div>
+
+    <!-- Branch Selection -->
+    <div id="modal-branch" class="fixed inset-0 z-[80] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl">
+            <h3 class="font-bold text-gray-800 mb-4">Pilih Cabang</h3>
+            <div id="branch-list-container" class="space-y-3 max-h-60 overflow-y-auto">
+                <button onclick="app.selectBranch('Pusat')" class="w-full p-4 text-left border rounded-xl hover:bg-blue-50 hover:border-blue-200 transition-colors flex justify-between items-center group">
+                    <span class="font-bold text-gray-700 group-hover:text-blue-700">Pusat (Default)</span>
+                    <i class="fa-solid fa-store text-gray-300 group-hover:text-blue-400"></i>
+                </button>
+            </div>
+            <button onclick="document.getElementById('modal-branch').classList.add('hidden')" class="w-full mt-4 py-2 text-gray-500 font-bold hover:bg-gray-100 rounded-lg">Batal</button>
+        </div>
+    </div>
+    
+    <!-- Start Shift -->
+    <div id="modal-start-shift" class="fixed inset-0 z-[70] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl transform transition-all scale-100">
+            <h3 class="font-bold text-gray-800 mb-2 text-lg">Mulai Shift Baru</h3>
+            <p class="text-xs text-gray-500 mb-6">Masukkan modal awal di laci (Opsional).</p>
+            <div class="relative mb-6">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 font-bold">Rp</span>
+                <input type="number" id="input-start-cash" class="w-full pl-10 pr-4 py-3 bg-gray-50 rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-lg font-bold text-gray-800" placeholder="0">
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="document.getElementById('modal-start-shift').classList.add('hidden')" class="py-2.5 bg-gray-100 rounded-xl text-gray-600 font-bold hover:bg-gray-200 transition">Batal</button>
+                <button onclick="app.confirmStartShift()" class="py-2.5 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-200 transition">Mulai Shift</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Universal Confirmation -->
+    <div id="modal-confirm" class="fixed inset-0 z-[100] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl text-center">
+            <div class="w-12 h-12 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-4"><i class="fa-solid fa-question text-xl"></i></div>
+            <h3 class="font-bold text-gray-800 mb-2">Konfirmasi</h3>
+            <p id="confirm-msg" class="text-sm text-gray-500 mb-6">Apakah anda yakin?</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="app.closeConfirm()" class="py-2.5 bg-gray-100 rounded-xl text-gray-600 font-medium hover:bg-gray-200 transition">Batal</button>
+                <button id="btn-confirm-yes" class="py-2.5 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg shadow-blue-200 transition">Ya, Lanjutkan</button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Save Bill -->
+    <div id="modal-save-bill" class="fixed inset-0 z-[65] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl">
+            <h3 class="font-bold text-gray-800 mb-4">Simpan Pesanan</h3>
+            <input type="text" id="save-bill-name" class="w-full p-3 bg-gray-50 rounded-xl border border-gray-200 mb-6 focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Nama Pelanggan (Contoh: Meja 5)">
+            <button onclick="app.confirmSaveBill()" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg transition">Simpan Bill</button>
+        </div>
+    </div>
+
+    <!-- Customer List & Detail -->
+    <div id="modal-customer-list" class="fixed inset-0 z-[65] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-96 max-w-full shadow-2xl flex flex-col max-h-[85dvh]">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="font-bold text-gray-800">Daftar Pelanggan</h3>
+                <div class="flex gap-2">
+                    <button onclick="app.openAddCustomerModal()" class="w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center hover:bg-blue-700 shadow-sm"><i class="fa-solid fa-plus"></i></button>
+                    <button onclick="document.getElementById('modal-customer-list').classList.add('hidden')" class="w-8 h-8 bg-gray-100 text-gray-500 rounded-full flex items-center justify-center hover:bg-gray-200"><i class="fa-solid fa-times"></i></button>
+                </div>
+            </div>
+            <div id="customer-list-container" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+        </div>
+    </div>
+    <div id="modal-customer-detail" class="fixed inset-0 z-[68] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl relative">
+            <button onclick="document.getElementById('modal-customer-detail').classList.add('hidden')" class="absolute top-4 right-4 text-gray-400 hover:text-gray-600"><i class="fa-solid fa-times"></i></button>
+            <div class="text-center mb-6">
+                <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl"><i class="fa-solid fa-user"></i></div>
+                <h3 class="font-bold text-xl text-gray-800" id="detail-cust-name">Nama Pelanggan</h3>
+            </div>
+            <div class="space-y-4 mb-6 text-sm text-gray-600">
+                <div class="flex items-center gap-3"><div class="w-8 flex justify-center"><i class="fa-solid fa-phone text-blue-500"></i></div><span id="detail-cust-phone">-</span></div>
+                <div class="flex items-center gap-3"><div class="w-8 flex justify-center"><i class="fa-solid fa-envelope text-blue-500"></i></div><span id="detail-cust-email">-</span></div>
+                <div class="flex items-start gap-3"><div class="w-8 flex justify-center pt-1"><i class="fa-solid fa-location-dot text-blue-500"></i></div><span id="detail-cust-address">-</span></div>
+            </div>
+            <button onclick="app.selectCustomerFromDetail()" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg transition">Pilih Pelanggan</button>
+        </div>
+    </div>
+    <div id="modal-customer-form" class="fixed inset-0 z-[70] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-96 max-w-full shadow-2xl">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="font-bold text-gray-800" id="cust-form-title">Tambah Pelanggan</h3>
+                <button onclick="document.getElementById('modal-customer-form').classList.add('hidden')" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div class="space-y-3 mb-6">
+                <input type="text" id="input-customer-name" class="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 outline-none text-sm" placeholder="Nama Pelanggan...">
+                <input type="tel" id="input-customer-phone" class="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 outline-none text-sm" placeholder="08...">
+                <input type="email" id="input-customer-email" class="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 outline-none text-sm" placeholder="email@contoh.com">
+                <textarea id="input-customer-address" rows="2" class="w-full p-2.5 bg-gray-50 rounded-xl border border-gray-200 outline-none text-sm resize-none" placeholder="Alamat..."></textarea>
+            </div>
+            <button onclick="app.saveCustomer()" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg transition">Simpan</button>
+        </div>
+    </div>
+
+    <!-- Split Qty -->
+    <div id="modal-split-qty" class="fixed inset-0 z-[75] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl text-center">
+            <h3 class="font-bold text-gray-800 mb-4">Pisah Item</h3>
+            <div class="flex items-center justify-center gap-4 mb-6">
+                <button onclick="app.decreaseSplitQty()" class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 font-bold"><i class="fa-solid fa-minus"></i></button>
+                <span id="split-qty-val" class="text-2xl font-bold text-gray-800 w-12">1</span>
+                <button onclick="app.increaseSplitQty()" class="w-10 h-10 rounded-full bg-blue-50 text-blue-600 font-bold"><i class="fa-solid fa-plus"></i></button>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="document.getElementById('modal-split-qty').classList.add('hidden')" class="flex-1 py-2 bg-gray-100 rounded-lg text-gray-600">Batal</button>
+                <button onclick="app.confirmSplitQty()" class="flex-1 py-2 bg-blue-600 text-white rounded-lg font-bold">OK</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cart Item Modal -->
+    <div id="modal-cart-item" class="fixed inset-0 z-[65] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
+            <div class="px-5 py-3 border-b border-gray-100 bg-gray-50 flex justify-between items-center">
+                <h3 class="font-bold text-gray-800 text-lg" id="item-detail-name">Nama Menu</h3>
+                <button onclick="app.closeCartItemModal()" class="w-8 h-8 rounded-full bg-gray-200 flex items-center justify-center text-gray-500"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div class="p-5 grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="flex flex-col bg-blue-50 rounded-xl p-4 border border-blue-100 h-full overflow-hidden">
+                    <label class="text-xs font-bold text-blue-800 uppercase mb-3 text-center">Pilih Voucher</label>
+                    <div id="voucher-selection-list" class="space-y-2 overflow-y-auto max-h-[200px] flex-1"></div>
+                </div>
+                <div class="space-y-4 flex flex-col justify-center">
+                    <div class="flex items-center justify-between bg-gray-50 p-2 rounded-xl border border-gray-100">
+                        <span class="text-xs font-bold text-gray-400 uppercase ml-3">Jumlah</span>
+                        <div class="flex items-center gap-2">
+                            <button onclick="app.decreaseItemQty()" class="w-9 h-9 rounded-lg bg-white border border-gray-200 text-blue-600 font-bold"><i class="fa-solid fa-minus"></i></button>
+                            <span id="item-detail-qty" class="text-xl font-bold text-gray-800 w-10 text-center">1</span>
+                            <button onclick="app.increaseItemQty()" class="w-9 h-9 rounded-lg bg-blue-600 border border-blue-600 text-white font-bold"><i class="fa-solid fa-plus"></i></button>
+                        </div>
+                    </div>
+                    <div class="flex bg-gray-100 p-1 rounded-xl">
+                        <button onclick="app.setItemType('dine-in')" id="item-btn-dine-in" class="flex-1 py-2 text-xs font-bold rounded-lg bg-white text-blue-600 shadow-sm border border-gray-200">Dine In</button>
+                        <button onclick="app.setItemType('take-away')" id="item-btn-take-away" class="flex-1 py-2 text-xs font-bold rounded-lg text-gray-500">Take Away</button>
+                    </div>
+                    <textarea id="item-detail-note" rows="2" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl outline-none text-xs resize-none" placeholder="Catatan..."></textarea>
+                </div>
+            </div>
+            <div class="px-5 py-3 border-t border-gray-100 flex gap-3 bg-gray-50">
+                <button onclick="app.deleteCartItemFromModal()" class="px-4 py-2 bg-white border border-red-100 text-red-500 rounded-xl font-bold text-xs hover:bg-red-50">Hapus</button>
+                <button onclick="app.saveCartItem()" class="flex-1 py-2 bg-gray-900 text-white rounded-xl font-bold text-xs hover:bg-black">Simpan Perubahan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Payment Modal -->
+    <div id="modal-payment" class="fixed inset-0 z-[60] hidden">
+        <div class="absolute inset-0 bg-black/50 backdrop-blur-sm" onclick="app.closePaymentModal()"></div>
+        <div id="payment-window" class="absolute bottom-0 md:top-1/2 md:left-1/2 md:transform md:-translate-x-1/2 md:-translate-y-1/2 bg-white rounded-t-3xl md:rounded-2xl shadow-2xl overflow-hidden flex flex-col h-[100dvh] md:h-[420px] w-full md:w-[500px] transition-[width] duration-500 ease-in-out">
+            <div class="px-4 py-2 bg-white border-b border-gray-100 flex justify-between items-center shrink-0">
+                <div><h3 class="font-bold text-base text-gray-800">Pembayaran</h3><p class="text-[10px] text-gray-400">Selesaikan transaksi</p></div>
+                <button onclick="app.closePaymentModal()" class="w-7 h-7 bg-gray-50 rounded-full flex items-center justify-center hover:bg-gray-100"><i class="fa-solid fa-times text-sm"></i></button>
+            </div>
+            
+            <div class="flex flex-col md:flex-row flex-1 overflow-hidden">
+                <div id="payment-info-side" class="w-full md:w-0 h-0 md:h-full opacity-0 overflow-hidden bg-blue-50 border-b md:border-b-0 md:border-r border-blue-100 flex flex-col items-center justify-center text-center relative transition-all duration-500 ease-in-out shrink-0">
+                    <div id="payment-info-content" class="w-full md:w-[240px] flex flex-col items-center justify-center h-full p-4"></div>
+                </div>
+
+                <div class="flex-1 bg-white p-3 overflow-y-auto border-r border-gray-100 flex flex-col">
+                    <div class="flex-1">
+                        <p class="text-[10px] font-bold text-gray-700 mb-2">Metode Pembayaran</p>
+                        <div class="grid grid-cols-2 gap-2 mb-0">
+                            <button onclick="app.selectPaymentMethod('cash')" class="pay-method-btn active p-2 rounded-lg border border-blue-600 bg-blue-50 text-blue-700 font-bold text-[10px] text-center">Tunai</button>
+                            <button onclick="app.selectPaymentMethod('qris')" class="pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center">QRIS</button>
+                            <button onclick="app.selectPaymentMethod('transfer')" class="pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center">Transfer</button>
+                            <button onclick="app.selectPaymentMethod('edc')" class="pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center">EDC</button>
+                            <button onclick="app.selectPaymentMethod('gofood')" class="pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center">GoFood</button>
+                            <button onclick="app.selectPaymentMethod('grab')" class="pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center">GrabFood</button>
+                        </div>
+                    </div>
+                    <div class="pt-2">
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button onclick="app.setQuickCash(10000)" class="py-1.5 bg-gray-50 border border-gray-200 rounded text-[10px] font-bold">10.000</button>
+                            <button onclick="app.setQuickCash(20000)" class="py-1.5 bg-gray-50 border border-gray-200 rounded text-[10px] font-bold">20.000</button>
+                            <button onclick="app.setQuickCash(50000)" class="py-1.5 bg-gray-50 border border-gray-200 rounded text-[10px] font-bold">50.000</button>
+                            <button onclick="app.setQuickCash(100000)" class="py-1.5 bg-gray-50 border border-gray-200 rounded text-[10px] font-bold">100.000</button>
+                            <button onclick="app.setQuickCash('exact')" class="col-span-2 py-1.5 bg-blue-50 border border-blue-100 rounded text-[10px] font-bold text-blue-600">Uang Pas</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="w-full md:w-[220px] bg-gray-50 p-2 flex flex-col h-[55%] md:h-full flex-shrink-0 border-t border-gray-200 shadow-[0_-4px_10px_rgba(0,0,0,0.1)] z-20">
+                    <div class="bg-white rounded-lg p-2 border border-gray-200 shadow-sm mb-2">
+                        <span class="text-[9px] font-bold text-gray-400 uppercase tracking-widest">Total</span>
+                        <div class="text-lg font-extrabold text-gray-800" id="payment-total-display">Rp 0</div>
+                    </div>
+                    <div class="flex-1 flex flex-col relative overflow-hidden">
+                        <div id="payment-input-area" class="flex flex-col h-full">
+                            <div class="relative mb-2">
+                                <label class="absolute top-1 left-2 text-[8px] font-bold text-blue-600 uppercase">Input</label>
+                                <input type="text" id="cash-paid" readonly class="w-full bg-white border-2 border-blue-500 rounded-lg px-2 pt-3.5 pb-1 text-right text-sm font-bold text-gray-800 outline-none" value="0">
+                            </div>
+                            <div id="change-display-area" class="flex justify-between items-center mb-1 px-1 hidden">
+                                <span class="text-[9px] font-bold text-gray-500">Kembalian</span>
+                                <span class="text-xs font-bold text-green-600" id="change-amount">Rp 0</span>
+                            </div>
+                            <div class="grid grid-cols-3 gap-0 flex-1 border border-gray-200 rounded-lg overflow-hidden bg-white">
+                                <button onclick="app.numpad(1)" class="border-r border-b border-gray-100 font-bold hover:bg-gray-50">1</button>
+                                <button onclick="app.numpad(2)" class="border-r border-b border-gray-100 font-bold hover:bg-gray-50">2</button>
+                                <button onclick="app.numpad(3)" class="border-b border-gray-100 font-bold hover:bg-gray-50">3</button>
+                                <button onclick="app.numpad(4)" class="border-r border-b border-gray-100 font-bold hover:bg-gray-50">4</button>
+                                <button onclick="app.numpad(5)" class="border-r border-b border-gray-100 font-bold hover:bg-gray-50">5</button>
+                                <button onclick="app.numpad(6)" class="border-b border-gray-100 font-bold hover:bg-gray-50">6</button>
+                                <button onclick="app.numpad(7)" class="border-r border-b border-gray-100 font-bold hover:bg-gray-50">7</button>
+                                <button onclick="app.numpad(8)" class="border-r border-b border-gray-100 font-bold hover:bg-gray-50">8</button>
+                                <button onclick="app.numpad(9)" class="border-b border-gray-100 font-bold hover:bg-gray-50">9</button>
+                                <button onclick="app.numpad('clear')" class="border-r border-gray-100 text-red-500 bg-red-50 font-bold">C</button>
+                                <button onclick="app.numpad(0)" class="border-r border-gray-100 font-bold hover:bg-gray-50">0</button>
+                                <button onclick="app.numpad('000')" class="font-bold hover:bg-gray-50">000</button>
+                            </div>
+                        </div>
+                    </div>
+                    <button onclick="app.processPayment()" id="btn-process-pay" class="w-full bg-gray-900 text-white py-2 rounded-lg font-bold text-xs shadow-lg mt-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed">PROSES BAYAR</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- End Shift Modal -->
+    <div id="modal-end-shift" class="fixed inset-0 z-[70] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-80 max-w-full shadow-2xl">
+            <h3 class="font-bold text-gray-800 mb-2 text-center">Akhiri Shift</h3>
+            <p class="text-xs text-gray-500 mb-4 text-center">Masukkan jumlah uang tunai di laci</p>
+            <input type="number" id="end-shift-cash" class="w-full p-3 bg-gray-50 rounded-xl border border-gray-200 mb-4 focus:ring-2 focus:ring-red-500 outline-none text-center text-lg font-bold" placeholder="0">
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="document.getElementById('modal-end-shift').classList.add('hidden')" class="py-2 bg-gray-100 rounded-lg text-gray-600">Batal</button>
+                <button onclick="app.confirmEndShift()" class="py-2 bg-red-600 text-white rounded-lg font-bold shadow-lg shadow-red-200">Selesai</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Billing Modal -->
+    <div id="modal-billing" class="fixed inset-0 z-[60] hidden">
+        <div class="absolute inset-0 bg-black/30 backdrop-blur-sm" onclick="app.toggleBillingList()"></div>
+        <div class="absolute top-0 right-0 h-full w-full md:w-80 bg-white shadow-2xl flex flex-col">
+            <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-blue-50"><h3 class="font-bold text-blue-800">Daftar Bill Tersimpan</h3><button onclick="app.toggleBillingList()"><i class="fa-solid fa-times"></i></button></div>
+            <div id="billing-list-container" class="flex-1 overflow-y-auto p-4 space-y-3"></div>
+        </div>
+    </div>
+
+    <!-- Detail Modal -->
+    <div id="modal-detail" class="fixed inset-0 z-[80] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4" onclick="if(event.target===this) this.classList.add('hidden')">
+        <div class="bg-white rounded-2xl w-full max-w-lg shadow-2xl flex flex-col max-h-[90vh]">
+            <div class="px-5 py-4 border-b border-gray-100 flex justify-between items-center">
+                <div>
+                    <h3 class="font-bold text-gray-800 text-base">Detail Transaksi</h3>
+                    <p class="text-[11px] text-gray-400" id="detail-subtitle">Rincian item pesanan &amp; pembayaran</p>
+                </div>
+                <button type="button" aria-label="Tutup Detail Transaksi" onclick="document.getElementById('modal-detail').classList.add('hidden')" class="w-8 h-8 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-600 flex items-center justify-center transition"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div class="p-5 overflow-y-auto" id="detail-content"></div>
+            <div class="p-4 border-t border-gray-100 bg-gray-50 rounded-b-2xl flex gap-3">
+                <button type="button" id="btn-reprint-detail" class="flex-1 py-2.5 bg-white border border-gray-200 hover:bg-gray-100 rounded-xl text-gray-700 font-bold text-sm transition"><i class="fa-solid fa-print mr-1.5"></i>Print Struk</button>
+                <button type="button" id="btn-request-cancel" class="flex-1 py-2.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-xl font-bold text-sm border border-red-100 transition">Request Batal</button>
+                <button type="button" id="btn-close-detail" onclick="document.getElementById('modal-detail').classList.add('hidden')" class="hidden flex-1 py-2.5 bg-gray-900 hover:bg-black text-white rounded-xl font-bold text-sm transition">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ADMIN MODALS -->
+    
+    <!-- Bluetooth Modal -->
+    <div id="modal-bluetooth" class="fixed inset-0 z-[100] hidden flex items-center justify-center bg-black/40 backdrop-blur-sm px-4">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
+            <div class="flex justify-between items-center mb-4 pb-2 border-b">
+                <h3 class="font-bold text-gray-800 flex items-center gap-2"><i class="fa-brands fa-bluetooth text-blue-600"></i> Koneksi Perangkat</h3>
+                <button onclick="document.getElementById('modal-bluetooth').classList.add('hidden')" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-times"></i></button>
+            </div>
+            
+            <div class="mb-6">
+                <div class="bg-blue-50 p-3 rounded-lg flex items-center gap-3 mb-4">
+                    <div id="bt-status-icon" class="w-10 h-10 rounded-full bg-white flex items-center justify-center text-gray-400 shadow-sm"><i class="fa-solid fa-print"></i></div>
+                    <div>
+                        <p class="text-xs font-bold text-gray-500 uppercase">Printer Status</p>
+                        <p id="bt-device-name" class="font-bold text-gray-800 text-sm">Belum Terhubung</p>
+                    </div>
+                </div>
+                
+                <p class="text-xs text-gray-500 mb-2">Sinkronisasi Data</p>
+                <div class="flex items-center justify-between bg-gray-50 p-3 rounded-lg mb-4 border border-gray-100">
+                    <div class="flex items-center gap-2">
+                         <div id="sync-indicator" class="w-2 h-2 rounded-full bg-green-500"></div>
+                         <span class="text-sm font-medium" id="sync-text">Auto Sync On</span>
+                    </div>
+                    <button onclick="app.forceSync()" class="text-xs bg-white border border-gray-200 px-2 py-1 rounded hover:bg-gray-100"><i class="fa-solid fa-rotate"></i> Sync Now</button>
+                </div>
+
+                <div id="bt-paired-list" class="hidden mb-3 max-h-48 overflow-y-auto space-y-1.5 border border-gray-100 rounded-xl p-2 bg-gray-50"></div>
+
+                <button onclick="BluetoothPrinter.connect()" id="btn-bt-connect" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg transition mb-2">
+                    <i class="fa-solid fa-search"></i> Cari Printer Bluetooth
+                </button>
+                <button onclick="BluetoothPrinter.disconnect()" id="btn-bt-disconnect" class="hidden w-full py-3 bg-red-50 text-red-600 border border-red-100 rounded-xl font-bold hover:bg-red-100 transition">
+                    Putuskan Koneksi
+                </button>
+            </div>
+            <p class="text-[10px] text-gray-400 text-center">Pastikan printer bluetooth anda menyala dan sudah dipairing di pengaturan sistem HP/Laptop.</p>
+        </div>
+    </div>
+
+  <div id="modal-product-form" class="fixed inset-0 z-[70] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto scrollbar-hide">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
+                <h3 class="font-bold text-gray-800" id="prod-form-title">Tambah Produk</h3>
+                <button onclick="document.getElementById('modal-product-form').classList.add('hidden')" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-times"></i></button>
+            </div>
+            
+            <div class="space-y-4 mb-6">
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">Barcode / Kode (Opsional)</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="input-prod-barcode" placeholder="Scan / Ketik..." class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm font-mono">
+                        <button type="button" onclick="app.openCameraScan('fill_barcode')" class="px-3 bg-blue-50 border border-blue-200 text-blue-600 rounded-lg text-xs hover:bg-blue-100" title="Scan Barcode Kamera"><i class="fa-solid fa-camera"></i></button>
+                        <button type="button" onclick="app.generateBarcode()" class="px-3 bg-gray-100 border border-gray-200 rounded-lg text-xs hover:bg-gray-200" title="Acak"><i class="fa-solid fa-shuffle"></i></button>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">Nama Produk <span class="text-red-500">*</span></label>
+                    <input type="text" id="input-prod-name" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 mb-1" for="input-prod-category">Kategori <span class="text-red-500">*</span></label>
+                        <div class="flex gap-1.5">
+                            <select id="input-prod-category" onchange="app.handleProductCategorySelectChange(this.value)" class="flex-1 min-w-0 p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                                <option value="Makanan">Makanan</option>
+                                <option value="Minuman">Minuman</option>
+                                <option value="Cemilan">Cemilan</option>
+                                <option value="Umum">Umum</option>
+                            </select>
+                            <button type="button" onclick="app.toggleInlineNewCategory()" aria-label="Tambah Kategori Baru" title="Tambah Kategori Baru" class="px-2.5 bg-blue-50 border border-blue-200 text-blue-600 rounded-lg text-xs font-bold hover:bg-blue-100 shrink-0 transition">
+                                <i class="fa-solid fa-plus"></i>
+                            </button>
+                        </div>
+                        <div id="inline-new-category-box" class="hidden mt-2 flex gap-1.5">
+                            <input type="text" id="input-new-category-inline" placeholder="Ketik kategori baru..." onkeydown="if(event.key==='Enter'){event.preventDefault();app.confirmInlineNewCategory();}" class="flex-1 min-w-0 px-2.5 py-2 bg-white rounded-lg border border-blue-300 focus:ring-2 focus:ring-blue-500 outline-none text-xs">
+                            <button type="button" onclick="app.confirmInlineNewCategory()" class="px-3 py-2 bg-blue-600 text-white rounded-lg text-xs font-bold hover:bg-blue-700 shrink-0 transition">Simpan</button>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 mb-1" for="input-prod-price">Harga Jual <span class="text-red-500">*</span></label>
+                        <input type="number" id="input-prod-price" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1" for="input-prod-cost-price">Harga Modal / HPP (Opsional)</label>
+                    <input type="number" id="input-prod-cost-price" min="0" placeholder="Kosongkan untuk estimasi otomatis" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                </div>
+
+                <div class="bg-gray-50 p-3 rounded-xl border border-gray-200">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-gray-600 flex items-center gap-1.5">
+                            <i class="fa-solid fa-infinity text-blue-600"></i>
+                            <span>Stok Tak Terbatas (Unlimited)?</span>
+                        </label>
+                        <label class="relative inline-flex items-center cursor-pointer">
+                            <input type="checkbox" id="toggle-stock" class="sr-only peer" onchange="app.toggleStockInput()">
+                            <div class="w-9 h-5 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-blue-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+                        </label>
+                    </div>
+                    
+                    <div id="stock-input-container" class="hidden mt-3 pt-3 border-t border-gray-200">
+                        <label class="block text-xs font-bold text-gray-500 mb-1">Jumlah Stok Saat Ini</label>
+                        <input type="number" id="input-prod-stock" placeholder="0" class="w-full p-2.5 bg-white rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                    </div>
+                </div>
+                
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">Ketersediaan Cabang</label>
+                    <select id="input-prod-store" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                        <option value="all">Semua Cabang</option>
+                    </select>
+                </div>
+            </div>
+            
+            <button onclick="app.saveProduct()" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg transition">Simpan Produk</button>
+        </div>
+    </div>
+
+    <!-- Category Manager Modal -->
+    <div id="modal-category-manager" class="fixed inset-0 z-[72] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[88vh] flex flex-col">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3 shrink-0">
+                <div>
+                    <h3 class="font-bold text-gray-800">Kelola Kategori Produk</h3>
+                    <p class="text-[11px] text-gray-500">Tambah, ubah, atau hapus kategori langsung dari aplikasi</p>
+                </div>
+                <button type="button" onclick="app.closeCategoryManager()" aria-label="Tutup Kelola Kategori" class="text-gray-400 hover:text-gray-600 w-8 h-8 rounded-lg flex items-center justify-center"><i class="fa-solid fa-times"></i></button>
+            </div>
+
+            <div class="flex gap-2 mb-4 shrink-0">
+                <input type="text" id="input-manage-new-category" placeholder="Nama kategori baru (cth: Sembako, ATK)..." onkeydown="if(event.key==='Enter'){event.preventDefault();app.addCategoryFromManager();}" class="flex-1 min-w-0 p-2.5 bg-gray-50 rounded-xl border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                <button type="button" onclick="app.addCategoryFromManager()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl font-bold text-xs hover:bg-blue-700 shadow-sm shrink-0 transition flex items-center gap-1.5">
+                    <i class="fa-solid fa-plus"></i> Tambah
+                </button>
+            </div>
+
+            <div id="category-manager-list" class="flex-1 overflow-y-auto space-y-2 pr-1"></div>
+
+            <p class="text-[11px] text-gray-400 mt-4 pt-3 border-t border-gray-100 shrink-0">
+                <i class="fa-solid fa-cloud-arrow-up mr-1 text-blue-500"></i>Perubahan kategori otomatis disimpan dan disinkronkan ke Spreadsheet.
+            </p>
+        </div>
+    </div>
+
+    <!-- Quick Stock Modal (Scan Kamera Input Stok Cepat) -->
+    <div id="modal-quick-stock" class="fixed inset-0 z-[75] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="bg-white rounded-2xl p-6 w-96 max-w-full shadow-2xl">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
+                <div>
+                    <h3 class="font-bold text-gray-800">Input Stok Cepat</h3>
+                    <p class="text-[11px] text-gray-500">Update stok langsung via scan barcode</p>
+                </div>
+                <button onclick="app.closeQuickStockModal()" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-times"></i></button>
+            </div>
+
+            <div class="bg-blue-50 border border-blue-100 rounded-xl p-3 mb-4">
+                <div class="flex justify-between items-start gap-2">
+                    <div class="min-w-0">
+                        <p id="qs-prod-name" class="font-bold text-gray-800 text-sm truncate">-</p>
+                        <p id="qs-prod-barcode" class="text-xs font-mono text-blue-600 mt-0.5">-</p>
+                    </div>
+                    <div class="text-right shrink-0">
+                        <p class="text-[10px] font-bold text-gray-400 uppercase">Stok Saat Ini</p>
+                        <p id="qs-current-stock" class="text-sm font-extrabold text-gray-800">-</p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex bg-gray-100 p-1 rounded-xl mb-4 gap-1">
+                <button type="button" onclick="app.setQuickStockMode('add')" id="btn-qs-mode-add" class="flex-1 py-2 text-xs font-bold rounded-lg bg-white text-blue-600 shadow-sm transition">+ Tambah</button>
+                <button type="button" onclick="app.setQuickStockMode('set')" id="btn-qs-mode-set" class="flex-1 py-2 text-xs font-bold rounded-lg text-gray-500 transition">Set Jumlah</button>
+                <button type="button" onclick="app.setQuickStockMode('unlimited')" id="btn-qs-mode-unlimited" class="flex-1 py-2 text-xs font-bold rounded-lg text-gray-500 transition flex items-center justify-center gap-1" title="Ubah ke Stok Unlimited">
+                    <i class="fa-solid fa-infinity"></i>
+                    <span>Unlimited</span>
+                </button>
+            </div>
+
+            <div id="qs-qty-section">
+                <div class="mb-3">
+                    <label id="qs-qty-label" class="block text-xs font-bold text-gray-500 mb-1">Jumlah Penambahan</label>
+                    <input type="number" id="qs-qty-input" value="1" min="0" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-center text-2xl font-extrabold text-gray-800 focus:ring-2 focus:ring-blue-500 outline-none">
+                </div>
+
+                <div class="grid grid-cols-5 gap-1.5 mb-4">
+                    <button type="button" onclick="app.adjustQuickStockInput(1)" class="py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-bold text-gray-700 hover:bg-blue-50 hover:text-blue-600">+1</button>
+                    <button type="button" onclick="app.adjustQuickStockInput(6)" class="py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-bold text-gray-700 hover:bg-blue-50 hover:text-blue-600">+6</button>
+                    <button type="button" onclick="app.adjustQuickStockInput(12)" class="py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-bold text-gray-700 hover:bg-blue-50 hover:text-blue-600">+12</button>
+                    <button type="button" onclick="app.adjustQuickStockInput(24)" class="py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-bold text-gray-700 hover:bg-blue-50 hover:text-blue-600">+24</button>
+                    <button type="button" onclick="app.adjustQuickStockInput(50)" class="py-1.5 bg-gray-50 border border-gray-200 rounded-lg text-xs font-bold text-gray-700 hover:bg-blue-50 hover:text-blue-600">+50</button>
+                </div>
+            </div>
+
+            <div id="qs-unlimited-banner" class="hidden mb-4 p-4 bg-blue-50 border border-blue-100 rounded-xl text-center">
+                <i class="fa-solid fa-infinity text-2xl text-blue-600 mb-1"></i>
+                <p class="text-xs font-bold text-blue-800">Mode Stok Unlimited (∞)</p>
+                <p class="text-[11px] text-blue-600 mt-0.5">Stok tidak terbatas dan tidak akan berkurang saat transaksi.</p>
+            </div>
+
+            <div class="mb-5">
+                <label class="block text-xs font-bold text-gray-500 mb-1">Catatan (Opsional)</label>
+                <input type="text" id="qs-note-input" placeholder="Restok masuk / opname" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 outline-none">
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button type="button" onclick="app.submitQuickStock(false)" class="py-3 bg-blue-600 text-white rounded-xl font-bold text-xs hover:bg-blue-700 shadow-lg transition">Simpan Stok</button>
+                <button type="button" onclick="app.submitQuickStock(true)" class="py-3 bg-emerald-600 text-white rounded-xl font-bold text-xs hover:bg-emerald-700 shadow-lg transition">Simpan &amp; Scan Lagi</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Store Edit / Account Modal -->
+    <div id="modal-store-form" class="fixed inset-0 z-[70] hidden flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-md shadow-2xl max-h-[90vh] overflow-y-auto">
+            <div class="flex justify-between items-center mb-4 border-b border-gray-100 pb-3">
+                <h3 id="modal-store-title" class="font-bold text-gray-800">Edit Cabang &amp; Akun Kasir</h3>
+                <button onclick="document.getElementById('modal-store-form').classList.add('hidden')" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-times"></i></button>
+            </div>
+            <div class="space-y-4 mb-6">
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">Nama Cabang</label>
+                    <input type="text" id="edit-store-name" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1">Alamat</label>
+                    <textarea id="edit-store-address" rows="2" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm resize-none"></textarea>
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 mb-1">Pajak (%)</label>
+                        <input type="number" id="edit-store-tax" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Default">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-gray-500 mb-1">Service (%)</label>
+                        <input type="number" id="edit-store-service" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm" placeholder="Default">
+                    </div>
+                </div>
+
+                <div class="pt-3 border-t border-gray-100 space-y-3">
+                    <p class="text-[11px] font-bold text-blue-600 uppercase tracking-wider flex items-center gap-1.5">
+                        <i class="fa-solid fa-user-lock"></i> Akun Login Cabang (Kasir)
+                    </p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 mb-1">Username Cabang <span class="text-red-500">*</span></label>
+                            <input type="text" id="edit-store-username" placeholder="Contoh: pusat" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm font-mono lowercase">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 mb-1">Password Cabang</label>
+                            <input type="password" id="edit-store-password" placeholder="Kosongkan jika tetap" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 mb-1">ID Terminal</label>
+                            <input type="text" id="edit-store-terminal" maxlength="8" placeholder="K01" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm font-mono font-bold uppercase">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-gray-500 mb-1">Nama Kasir</label>
+                            <input type="text" id="edit-store-cashier" placeholder="Kasir Cabang" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <button onclick="app.updateStore()" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg transition">Simpan Cabang &amp; Akun</button>
+        </div>
+    </div>
+    
+    <!-- Toast -->
+    <div id="toast-container" class="fixed top-4 right-4 z-[110] flex flex-col gap-3 w-[min(24rem,calc(100%-2rem))] pointer-events-none px-2"></div>
+    
+<div id="modal-payment-detail-mobile" class="fixed inset-0 z-[80] hidden flex items-center justify-center p-4">
+    <div class="absolute inset-0 bg-black/80 backdrop-blur-sm transition-opacity" onclick="app.closeMobilePaymentDetail()"></div>
+    
+    <div class="bg-white rounded-3xl p-8 w-full max-w-sm relative z-10 shadow-2xl transform transition-all scale-100 flex flex-col items-center text-center animate-fade-in cursor-pointer active:scale-95 duration-200" onclick="app.closeMobilePaymentDetail()">
+        
+        <div id="mobile-payment-content" class="w-full flex flex-col items-center justify-center pointer-events-none"></div>
+        
+        <p class="mt-6 text-[10px] text-gray-300 font-medium animate-pulse">Ketuk di mana saja untuk menutup</p>
+    </div>
+</div>
+<div id="manual-modal" class="fixed inset-0 z-[60] hidden items-center justify-center">
+    <div class="absolute inset-0 bg-slate-900/50 backdrop-blur-sm modal-fade" onclick="app.closeManual()"></div>
+    
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-md m-4 relative z-10 overflow-hidden modal-scale flex flex-col h-[90vh]">
+        
+        <div class="bg-slate-50 p-4 border-b border-slate-100 flex justify-between items-center shrink-0">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center border border-blue-200">
+                    <i class="fa-solid fa-book-open"></i>
+                </div>
+                <div>
+                    <h3 class="font-bold text-slate-800 text-sm">Buku Panduan</h3>
+                    <p class="text-[10px] text-slate-500">Navigasi & Fungsi NusaPOS</p>
+                </div>
+            </div>
+            <button onclick="app.closeManual()" class="w-8 h-8 rounded-full hover:bg-slate-200 flex items-center justify-center text-slate-400 hover:text-slate-600 transition"><i class="fa-solid fa-xmark text-lg"></i></button>
+        </div>
+
+        <div class="flex-1 overflow-hidden relative bg-white">
+           <div id="manual-menu-view" class="absolute inset-0 overflow-y-auto manual-scroll z-10">
+                
+                <p class="text-xs font-bold text-slate-400 uppercase tracking-wider sticky top-0 bg-white/95 backdrop-blur-sm z-10 px-5 pt-5 pb-3 w-full border-b border-transparent">
+                    Pilih Topik Bantuan
+                </p>
+                
+                <div class="grid grid-cols-2 gap-3 px-5 pb-5" id="manual-grid">
+                </div>
+            </div>
+
+            <div id="manual-detail-view" class="absolute inset-0 bg-white transform translate-x-full transition-transform duration-300 flex flex-col z-20">
+                <div class="p-3 border-b border-slate-100 flex items-center gap-2 bg-slate-50/50 shrink-0">
+                    <button onclick="app.backToManualMenu()" class="px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-200 rounded-lg flex items-center gap-1 transition">
+                        <i class="fa-solid fa-chevron-left"></i> Kembali
+                    </button>
+                    <span class="text-xs font-bold text-slate-400">|</span>
+                    <span id="manual-detail-title" class="text-xs font-bold text-blue-600 truncate">Judul Topik</span>
+                </div>
+                <div id="manual-detail-content" class="p-5 overflow-y-auto manual-scroll text-sm text-slate-600 leading-relaxed space-y-4 flex-1 pb-20"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="maintenance-modal" class="fixed inset-0 z-[100] hidden items-center justify-center">
+    <div class="absolute inset-0 bg-slate-900/60 backdrop-blur-sm modal-fade" onclick="app.closeMaintenanceModal()"></div>
+    
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-sm m-4 relative z-10 overflow-hidden modal-scale">
+        <button onclick="app.closeMaintenanceModal()" class="absolute top-4 right-4 text-gray-300 hover:text-gray-500 transition z-20">
+            <i class="fa-solid fa-xmark text-xl"></i>
+        </button>
+        
+        <div class="p-6 text-center">
+            <div class="w-14 h-14 bg-red-50 text-red-500 rounded-full flex items-center justify-center mx-auto mb-4 border border-red-100 shadow-sm">
+                <i class="fa-solid fa-eraser text-xl"></i>
+            </div>
+            <h3 class="text-lg font-bold text-gray-800 mb-2">Kosongkan Data Perangkat?</h3>
+            <p class="text-xs text-gray-500 leading-relaxed mb-4">
+                Menghapus seluruh <b>riwayat transaksi, antrean &amp; shift</b> pada database lokal perangkat ini.
+            </p>
+            <label class="flex items-start gap-2.5 text-left p-3 mb-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 cursor-pointer">
+                <input type="checkbox" id="reset-include-master" class="mt-0.5 rounded border-amber-400 text-red-600 focus:ring-red-500">
+                <span>Hapus juga <b>daftar produk, stok cabang, pelanggan &amp; voucher</b> (cocok untuk membersihkan sisa data uji coba).</span>
+            </label>
+            
+            <div class="space-y-3">
+                <input type="text" id="confirm-input" oninput="app.checkMaintenanceInput(this.value)" placeholder="Ketik RESET untuk konfirmasi" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-bold focus:ring-2 focus:ring-red-500 outline-none transition-all text-center uppercase tracking-widest placeholder:text-gray-400 placeholder:normal-case placeholder:tracking-normal">
+            </div>
+        </div>
+        
+        <div class="p-4 bg-gray-50 border-t border-gray-100 flex gap-3">
+            <button onclick="app.closeMaintenanceModal()" class="flex-1 py-2.5 text-sm font-bold text-gray-600 hover:bg-gray-200 rounded-xl transition">Batal</button>
+            <button onclick="app.executeMaintenance()" id="btn-execute-reset" class="flex-1 py-2.5 text-sm font-bold text-white bg-red-600 hover:bg-red-700 shadow-lg shadow-red-200 rounded-xl transition flex items-center justify-center gap-2 opacity-50 cursor-not-allowed" disabled>Hapus Data</button>
+        </div>
+    </div>
+  </div>
+
+<div id="modal-scan-camera" class="fixed inset-0 z-[120] hidden flex items-center justify-center bg-black">
+    <div class="w-full h-full md:w-[600px] md:h-[85vh] md:max-h-[90vh] md:rounded-3xl flex flex-col bg-black relative overflow-hidden">
+        
+        <div class="absolute top-0 left-0 w-full p-4 z-20 flex justify-between items-center bg-gradient-to-b from-black/80 to-transparent">
+            <h3 id="scan-camera-title" class="text-white font-bold text-lg drop-shadow-md"><i class="fa-solid fa-barcode mr-2"></i>Scan Produk</h3>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="app.toggleCameraFacing()" title="Putar Kamera Depan/Belakang" class="w-10 h-10 rounded-full bg-white/20 text-white flex items-center justify-center backdrop-blur-md hover:bg-white/40 transition">
+                    <i class="fa-solid fa-camera-rotate"></i>
+                </button>
+                <button type="button" onclick="app.closeCameraScan()" class="w-10 h-10 rounded-full bg-white/20 text-white flex items-center justify-center backdrop-blur-md hover:bg-white/40 transition">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex-1 bg-black relative flex items-center justify-center overflow-hidden">
+            <div id="reader" class="w-full h-full"></div>
+            
+            <div class="absolute bottom-24 left-0 right-0 text-center pointer-events-none z-20 px-4">
+                <p id="scan-camera-hint" class="text-white/90 text-sm font-medium bg-black/50 inline-block px-4 py-1 rounded-full backdrop-blur-sm border border-white/10">
+                    Sejajarkan Barcode dalam Kotak
+                </p>
+            </div>
+        </div>
+
+        <div class="p-3 bg-slate-900/95 border-t border-white/10 z-20 flex items-center gap-2">
+            <input type="text" id="scan-manual-input" onkeydown="if(event.key==='Enter'){app.submitManualScan();}" placeholder="Atau ketik / tembak barcode USB di sini..." class="flex-1 px-3 py-2.5 rounded-xl bg-white/10 text-white placeholder:text-gray-400 text-sm font-mono outline-none border border-white/15 focus:border-blue-400">
+            <button type="button" onclick="app.submitManualScan()" class="px-4 py-2.5 bg-blue-600 text-white rounded-xl text-xs font-bold hover:bg-blue-700 transition">OK</button>
+        </div>
+    </div>
+</div>
+
+
+
+<div id="modal-label-preview" class="fixed inset-0 z-[130] hidden flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl p-6 w-full max-w-sm md:w-96 shadow-2xl flex flex-col items-center animate-scale max-h-[90vh] overflow-y-auto">
+        
+        <div class="flex justify-between items-center w-full mb-4 border-b border-gray-100 pb-3 shrink-0">
+            <h3 class="font-bold text-gray-800">Preview Label</h3>
+            <button onclick="document.getElementById('modal-label-preview').classList.add('hidden')" class="text-gray-400 hover:text-gray-600 w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100">
+                <i class="fa-solid fa-times"></i>
+            </button>
+        </div>
+        
+        <div class="border-2 border-dashed border-gray-300 rounded-lg p-2 mb-6 bg-gray-50 flex justify-center w-full shrink-0">
+            <img id="label-preview-img" class="shadow-sm border border-gray-200 max-w-full h-auto object-contain bg-white" src="">
+        </div>
+
+        <div class="grid grid-cols-1 gap-3 w-full shrink-0">
+            <button onclick="app.processLabelAction('thermal')" class="w-full py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 shadow-lg flex items-center justify-center gap-2">
+                <i class="fa-brands fa-bluetooth"></i> Print Thermal
+            </button>
+            
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="app.processLabelAction('download')" class="py-2.5 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded-xl font-bold hover:bg-emerald-100 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-download"></i> Simpan
+                </button>
+                <button onclick="app.processLabelAction('system')" class="py-2.5 bg-gray-50 text-gray-700 border border-gray-200 rounded-xl font-bold hover:bg-gray-100 flex items-center justify-center gap-2">
+                    <i class="fa-solid fa-print"></i> PDF/PC
+                </button>
+            </div>
+        </div>
+    </div>
+</div>

@@ -1,0 +1,62 @@
+name: build-apk
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+jobs:
+  build-apk:
+    name: build-apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21 (required by Capacitor Android / Gradle)
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Install dependencies & run automated test suite
+        run: |
+          npm install --legacy-peer-deps
+          npx tsx --test $(find src -name '*.test.ts' | sort)
+
+      - name: Build production web bundle
+        run: npm run build
+
+      - name: Prepare & sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Ensure Android SDK licenses accepted
+        run: |
+          SDK_DIR="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -x "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          fi
+
+      - name: Build Debug APK via Gradle
+        working-directory: android
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload NUSAPOS APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NUSAPOS
+          path: android/app/build/outputs/apk/debug/NUSAPOS.apk
+          if-no-files-found: error

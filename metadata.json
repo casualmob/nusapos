@@ -1,0 +1,10 @@
+{
+  "name": "nusapos go publik",
+  "description": "Aplikasi kasir (Point of Sales) Android & web modern dengan scan barcode kamera, multi-cabang & multi-kasir anti race condition, backup Google Drive terenkripsi checksum SHA-256, dan sinkronisasi laporan Google Sheets bulanan per cabang.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

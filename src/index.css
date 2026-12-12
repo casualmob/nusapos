@@ -1,0 +1,536 @@
+@import "tailwindcss";
+
+@theme {
+  --color-primary: #3b82f6;
+  --color-secondary: #eff6ff;
+  --color-accent: #2563eb;
+  --color-dark: #1e293b;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+/* --- 1. ANIMASI TOAST (POJOK KANAN ATAS) --- */
+@keyframes slideInRight {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+.toast-enter { animation: slideInRight 0.4s cubic-bezier(0.19, 1, 0.22, 1) forwards; }
+
+/* --- STYLE BARU: DARK GLASS --- */
+.toast-glass-dark {
+  background: rgba(15, 23, 42, 0.75);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+  color: white;
+}
+
+/* --- 2. CSS BUKU PANDUAN (MODAL & ANIMASI) --- */
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes scaleIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.modal-fade { animation: fadeIn 0.2s ease-out forwards; }
+.modal-scale { animation: scaleIn 0.3s ease-out forwards; }
+
+/* --- 3. LOADING OVERLAY MODERN --- */
+.loading-spinner {
+  width: 64px; height: 64px;
+  border: 4px solid #f1f5f9; border-top-color: #3b82f6;
+  border-radius: 50%; animation: spin 1s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* --- CSS TAMBAHAN STORAGE MONITOR --- */
+.progress-bar { transition: width 0.8s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.5s ease; }
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+.animate-shimmer { animation: shimmer 2s infinite; }
+
+/* FIX: Fullscreen Responsive Container & Safe-Area Insets (Android/iOS Edge-to-Edge) */
+:root {
+  --app-safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --app-safe-right: var(--safe-area-inset-right, env(safe-area-inset-right, 0px));
+  --app-safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --app-safe-left: var(--safe-area-inset-left, env(safe-area-inset-left, 0px));
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+body {
+  font-family: 'Inter', sans-serif;
+}
+
+#view-login-kasir,
+#app-kasir,
+#app-admin {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding-top: var(--app-safe-top);
+  padding-right: var(--app-safe-right);
+  padding-bottom: var(--app-safe-bottom);
+  padding-left: var(--app-safe-left);
+}
+
+#view-login-kasir {
+  background-color: #f9fafb;
+}
+
+#app-kasir,
+#app-admin {
+  background-color: #ffffff;
+}
+
+/* NATIVE APP FEEL: NON-SELECTABLE UI + SEMBUNYIKAN SCROLLBAR VISUAL (TETAP BISA SCROLL) */
+*,
+*::before,
+*::after {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-user-select: none;
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+input,
+textarea,
+select,
+[contenteditable="true"],
+.allow-select {
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
+  user-select: text !important;
+  -webkit-touch-callout: default !important;
+}
+img,
+svg,
+a,
+button {
+  -webkit-user-drag: none;
+}
+*::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+  background: transparent !important;
+}
+input[type=number]::-webkit-inner-spin-button,
+input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.no-select { user-select: none; -webkit-user-select: none; }
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* PRINT STYLES */
+@media print {
+  body * { visibility: hidden; }
+  #print-area, #print-area * { visibility: visible; }
+  #print-area { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; }
+  @page { margin: 0; size: auto; }
+}
+
+/* FIX FINAL: Mobile Only Styles (< 768px strict, agar tidak bentrok dengan md:768px Tablet) */
+@media (max-width: 767px) {
+  #payment-window { height: 100%; max-height: 100%; border-radius: 0; bottom: 0; }
+  #payment-input-area { padding-bottom: calc(20px + var(--app-safe-bottom)); }
+
+  #view-pos {
+    display: flex;
+    flex-direction: column !important;
+    height: 100% !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    padding-bottom: calc(72px + var(--app-safe-bottom)) !important;
+    box-sizing: border-box !important;
+    position: relative !important;
+    overflow: hidden;
+  }
+
+  #view-pos > div:last-child {
+    height: auto !important;
+    max-height: 45% !important;
+    width: 100% !important;
+    margin-bottom: 0 !important;
+    padding-bottom: 0 !important;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    z-index: 30;
+    border-radius: 24px 24px 0 0;
+    box-shadow: 0 -4px 15px rgba(0, 0, 0, 0.1);
+  }
+
+  #app-kasir nav {
+    position: fixed !important;
+    bottom: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    height: calc(70px + var(--app-safe-bottom)) !important;
+    z-index: 50 !important;
+    background-color: white !important;
+    display: flex !important;
+    flex-direction: row !important;
+    justify-content: space-around !important;
+    border-top: 1px solid #e5e7eb !important;
+    padding-bottom: var(--app-safe-bottom) !important;
+    padding-left: var(--app-safe-left) !important;
+    padding-right: var(--app-safe-right) !important;
+  }
+}
+
+/* HP Landscape (tinggi <= 600px & orientation landscape, berlaku untuk semua lebar HP): rail kiri + POS sampingan proporsional */
+@media screen and (max-height: 600px) and (orientation: landscape) {
+  #view-login-kasir {
+    padding-top: max(10px, var(--app-safe-top)) !important;
+    padding-bottom: max(10px, var(--app-safe-bottom)) !important;
+    padding-left: max(16px, var(--app-safe-left)) !important;
+    padding-right: max(16px, var(--app-safe-right)) !important;
+    align-items: center !important;
+  }
+  #view-login-kasir > div {
+    max-width: min(680px, 100%) !important;
+  }
+  #view-login-kasir form.space-y-4 > :not(:first-child) {
+    margin-top: 8px !important;
+  }
+  #view-login-kasir input {
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+  #btn-kasir-login,
+  #btn-login-google-signin {
+    padding-top: 8px !important;
+    padding-bottom: 8px !important;
+  }
+
+  #app-kasir > div {
+    flex-direction: row !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+  }
+  #app-kasir main {
+    order: 1 !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    height: 100% !important;
+  }
+  #app-kasir nav {
+    order: -1 !important;
+    position: relative !important;
+    bottom: auto !important;
+    left: auto !important;
+    width: 64px !important;
+    height: 100% !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    border-top: none !important;
+    border-right: 1px solid #e5e7eb !important;
+    border-left: none !important;
+    padding: 8px 4px !important;
+    overflow-y: auto !important;
+  }
+  #app-kasir nav > div:first-child {
+    display: flex !important;
+    margin-bottom: 6px !important;
+    flex-shrink: 0 !important;
+  }
+  #app-kasir nav > div:first-child > div:first-child {
+    width: 36px !important;
+    height: 36px !important;
+    font-size: 16px !important;
+    border-radius: 10px !important;
+  }
+  #app-kasir nav > div:nth-child(2) {
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 2px !important;
+    height: auto !important;
+    margin-top: auto !important;
+    margin-bottom: auto !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+  }
+  #app-kasir nav .nav-btn {
+    width: 54px !important;
+    padding: 5px 4px !important;
+    margin-top: 0 !important;
+  }
+  #app-kasir nav > div:last-child {
+    padding-top: 6px !important;
+    padding-bottom: 4px !important;
+    height: auto !important;
+    border-left: none !important;
+    border-top: 1px solid #f3f4f6 !important;
+  }
+  #view-pos {
+    flex-direction: row !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100% !important;
+    padding-bottom: 0 !important;
+  }
+  #view-pos > div:first-child {
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+  }
+  #view-pos > div:first-child > div:first-child {
+    padding: 8px 10px !important;
+    gap: 6px !important;
+  }
+  #search-product {
+    height: 38px !important;
+    font-size: 12px !important;
+  }
+  #view-pos > div:first-child button[onclick*="openCameraScan"] {
+    width: 38px !important;
+    height: 38px !important;
+  }
+  #product-grid {
+    grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)) !important;
+    gap: 10px !important;
+    padding-bottom: 12px !important;
+  }
+  #view-pos > div:last-child {
+    width: clamp(220px, 36%, 310px) !important;
+    max-width: 44% !important;
+    max-height: none !important;
+    height: 100% !important;
+    border-radius: 0 !important;
+    border-left: 1px solid #e5e7eb !important;
+    box-shadow: none !important;
+    min-width: 0 !important;
+  }
+  #view-pos > div:last-child > div:first-child {
+    padding: 5px 6px !important;
+    gap: 4px !important;
+    border-radius: 0 !important;
+    min-width: 0 !important;
+  }
+  #view-pos > div:last-child > div:first-child > div:nth-child(2) {
+    min-width: 0 !important;
+  }
+  #view-pos > div:last-child > div:first-child > div:last-child {
+    gap: 3px !important;
+  }
+  #view-pos > div:last-child > div:first-child > button,
+  #view-pos > div:last-child > div:first-child > div:last-child > button {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 11px !important;
+  }
+  #btn-dine-in,
+  #btn-take-away {
+    font-size: 9.5px !important;
+    padding: 4px 5px !important;
+    white-space: nowrap !important;
+  }
+  #cart-items {
+    padding: 8px !important;
+  }
+  #view-pos > div:last-child > div:last-child {
+    padding: 8px !important;
+  }
+  #view-pos > div:last-child > div:last-child > div:first-child {
+    gap: 6px !important;
+    margin-bottom: 6px !important;
+  }
+  #view-pos > div:last-child > div:last-child > div:first-child > button {
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+    font-size: 12px !important;
+  }
+  #view-pos > div:last-child > div:last-child > button {
+    padding: 8px 10px !important;
+  }
+  #view-history,
+  #view-shift,
+  #view-settings {
+    padding-bottom: 16px !important;
+  }
+}
+
+/* ADMIN STYLES */
+.admin-nav-item.active { color: #2563eb; font-weight: 700; background-color: transparent !important; border: none !important; }
+.admin-nav-item:active { color: #1e40af; background-color: #f3f4f6; transform: scale(0.98); transition: all 0.1s ease; }
+.receipt-preview { font-family: 'Courier New', Courier, monospace; background-color: #fff; padding: 20px; width: 100%; max-width: 300px; margin: 0 auto; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06); border: 1px solid #e5e7eb; font-size: 11px; line-height: 1.4; color: #000; }
+.receipt-divider { border-top: 1px dashed #000; margin: 8px 0; }
+#admin-sidebar { transition: width 0.3s ease, transform 0.3s ease; }
+.sidebar-text { transition: opacity 0.2s ease; white-space: nowrap; overflow: hidden; }
+.sidebar-minimized .sidebar-text { opacity: 0; width: 0; display: none; }
+.sidebar-minimized .admin-nav-item { padding-left: 0; padding-right: 0; justify-content: center; }
+.sidebar-minimized #admin-sidebar-header h2 { display: none; }
+.sidebar-minimized .section-label { display: none; }
+
+/* Status Indicator Animations */
+@keyframes pulse-green {
+  0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.7); }
+  70% { box-shadow: 0 0 0 6px rgba(74, 222, 128, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0); }
+}
+.status-pulse { animation: pulse-green 2s infinite; }
+
+/* Loading Overlay */
+#loading-overlay { position: fixed; inset: 0; background: rgba(255,255,255,0.8); z-index: 9999; display: flex; justify-content: center; align-items: center; backdrop-filter: blur(2px); transition: opacity 0.3s; }
+#loading-overlay.hidden { opacity: 0; pointer-events: none; display: flex !important; visibility: hidden; }
+
+/* Offline Indicator */
+.offline-indicator {
+  position: fixed;
+  top: 10px;
+  right: 10px;
+  background: #ef4444;
+  color: white;
+  padding: 6px 12px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: bold;
+  z-index: 10000;
+  display: none;
+}
+
+/* App Transitions */
+.view-section { transition: opacity 0.3s ease, transform 0.3s ease; }
+.view-section.hidden { display: none !important; }
+
+/* --- CSS KHUSUS MOBILE LANDSCAPE --- */
+@media screen and (max-height: 600px) and (orientation: landscape) {
+  #payment-window {
+    top: 50% !important;
+    left: 50% !important;
+    right: auto !important;
+    bottom: auto !important;
+    translate: -50% -50% !important;
+    transform: none !important;
+    width: min(96vw, 720px) !important;
+    max-width: 96vw !important;
+    height: min(94dvh, 390px) !important;
+    max-height: 94dvh !important;
+    border-radius: 1rem !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  #payment-input-area {
+    padding-bottom: 4px !important;
+  }
+  #payment-window > div:nth-child(2) {
+    flex: 1;
+    display: flex !important;
+    flex-direction: row !important;
+    overflow: hidden !important;
+  }
+  #payment-window > div:nth-child(2) > div:nth-child(2) {
+    width: 50% !important;
+    flex: none !important;
+    overflow-y: auto !important;
+    padding: 8px !important;
+    border-right: 1px solid #e5e7eb;
+  }
+  #payment-window > div:nth-child(2) > div:nth-child(3) {
+    width: 50% !important;
+    height: 100% !important;
+    border-top: none !important;
+    padding: 8px !important;
+    display: flex !important;
+    flex-direction: column !important;
+  }
+  .pay-method-btn {
+    padding: 4px 2px !important;
+    height: 32px !important;
+    font-size: 10px !important;
+    line-height: 1 !important;
+  }
+  #payment-window button[onclick*="setQuickCash"] {
+    padding-top: 4px !important;
+    padding-bottom: 4px !important;
+    font-size: 10px !important;
+  }
+  #payment-info-side {
+    display: none !important;
+  }
+}
+
+@media (max-height: 600px) {
+  #modal-cart-item > div,
+  #modal-detail > div,
+  #modal-bluetooth > div,
+  #modal-customer-detail > div,
+  #modal-customer-form > div,
+  #modal-branch > div,
+  #modal-start-shift > div,
+  #modal-end-shift > div,
+  #modal-save-bill > div,
+  #modal-confirm > div,
+  #modal-quick-stock > div,
+  #maintenance-modal > div:nth-child(2) {
+    max-height: 92dvh !important;
+    overflow-y: auto !important;
+  }
+
+  #modal-payment-detail-mobile > div:nth-child(2) {
+    flex-direction: column !important;
+    padding: 12px !important;
+    width: auto !important;
+    min-width: 300px;
+    max-height: 95vh !important;
+    overflow-y: auto;
+  }
+  #modal-payment-detail-mobile > div:nth-child(2) > p.animate-pulse {
+    display: none !important;
+  }
+  #mobile-payment-content img {
+    width: 100px !important;
+    height: 100px !important;
+    margin-bottom: 4px !important;
+    padding: 4px !important;
+  }
+  #mobile-payment-content h3 { font-size: 0.9rem !important; margin-bottom: 0 !important; }
+  #mobile-payment-content p { font-size: 0.7rem !important; margin-bottom: 4px !important; }
+  #mobile-payment-content .text-2xl { font-size: 1.1rem !important; }
+  #mobile-payment-content > div.mt-2 { margin-top: 4px !important; }
+
+  #modal-admin > div {
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center;
+    gap: 20px;
+    width: auto !important;
+    max-width: 90vw !important;
+    max-height: 92dvh !important;
+    overflow-y: auto !important;
+    padding: 16px !important;
+  }
+  #modal-admin > div > div:first-child {
+    width: 170px;
+  }
+  #modal-admin .mb-6 { margin-bottom: 10px !important; }
+  #modal-admin .grid { gap: 6px !important; }
+  #modal-admin button.py-3 {
+    padding-top: 6px !important;
+    padding-bottom: 6px !important;
+    font-size: 14px !important;
+    height: 40px !important;
+    width: 50px !important;
+  }
+}
+
+/* Camera Scanner Video Fill */
+#reader video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+}
+#html5-qrcode-button-camera-permission { display: none; }
