@@ -2241,4 +2241,28 @@ test('GDRV-30: merge_dedupe never overwrites newer local app_settings (appLogo/q
   localDb.close();
 });
 
+test('GDRV-31: Native Android NusaPosImagePickerPlugin is registered and wired for Logo, QRIS, and Receipt Logo', () => {
+  const pickerSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'android/app/src/main/java/com/nusapos/app/NusaPosImagePickerPlugin.java'),
+    'utf8'
+  );
+  assert.match(pickerSrc, /@CapacitorPlugin\(name\s*=\s*"NusaPosImagePicker"\)/);
+  assert.match(pickerSrc, /public void pickImage/);
+  assert.match(pickerSrc, /inSampleSize/);
 
+  const mainActivitySrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'android/app/src/main/java/com/nusapos/app/MainActivity.java'),
+    'utf8'
+  );
+  assert.match(mainActivitySrc, /registerPlugin\(NusaPosImagePickerPlugin\.class\)/);
+  assert.match(mainActivitySrc, /ActivityResultContracts\.GetContent/);
+
+  const engineSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/legacy/nusaPosEngine.js'),
+    'utf8'
+  );
+  assert.match(engineSrc, /googleDriveBridge\.nativeImagePicker\.pickImage/);
+  assert.match(engineSrc, /app\.pickImage\('logo'\)/);
+  assert.match(engineSrc, /app\.pickImage\('qris'\)/);
+  assert.match(engineSrc, /app\.pickImage\('receipt_logo'\)/);
+});

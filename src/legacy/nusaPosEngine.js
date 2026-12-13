@@ -447,6 +447,7 @@ const BluetoothPrinter = {
         const indicatorEl = document.getElementById('status-indicator');
         const connectBtn = document.getElementById('btn-bt-connect');
         const disconnectBtn = document.getElementById('btn-bt-disconnect');
+        const testBtn = document.getElementById('btn-bt-test');
         const settingsBtn = document.getElementById('btn-connect-printer');
         const listEl = document.getElementById('bt-paired-list');
         if (nameEl) nameEl.innerText = deviceName || 'Printer Thermal';
@@ -458,6 +459,7 @@ const BluetoothPrinter = {
         if (settingsBtn) settingsBtn.classList.add('bg-blue-50', 'text-blue-600', 'border-blue-200');
         if (connectBtn) connectBtn.classList.add('hidden');
         if (disconnectBtn) disconnectBtn.classList.remove('hidden');
+        if (testBtn) testBtn.classList.remove('hidden');
         if (listEl) listEl.classList.add('hidden');
     },
 
@@ -577,10 +579,12 @@ const BluetoothPrinter = {
         const statusEl = document.getElementById('status-bt');
         const connectBtn = document.getElementById('btn-bt-connect');
         const disconnectBtn = document.getElementById('btn-bt-disconnect');
+        const testBtn = document.getElementById('btn-bt-test');
         if (nameEl) nameEl.innerText = 'Terputus';
         if (statusEl) statusEl.innerText = 'Hubungkan Printer';
         if (connectBtn) connectBtn.classList.remove('hidden');
         if (disconnectBtn) disconnectBtn.classList.add('hidden');
+        if (testBtn) testBtn.classList.add('hidden');
         app.showToast('Koneksi Printer Terputus', 'warning');
     },
 
@@ -617,6 +621,36 @@ const BluetoothPrinter = {
             this.onDisconnected();
             return false;
         }
+    },
+
+    testPrint: async function() {
+        if (!this.isConnected()) {
+            app.showToast('Hubungkan printer Bluetooth terlebih dahulu.', 'warning');
+            return false;
+        }
+        app.showToast('Mengirim tes cetak ke printer...', 'info');
+        const lines = [
+            new Uint8Array(ESCPOS.INIT),
+            new Uint8Array(ESCPOS.CENTER),
+            new Uint8Array(ESCPOS.BOLD_ON),
+            ESCPOS.encode(`${app.state.storeName || 'NUSAPOS'}\n`),
+            new Uint8Array(ESCPOS.BOLD_OFF),
+            ESCPOS.encode('TES CETAK PRINTER THERMAL\n'),
+            ESCPOS.encode('--------------------------------\n'),
+            ESCPOS.encode(`Status : TERHUBUNG OK\n`),
+            ESCPOS.encode(`Cabang : ${app.state.currentBranch || 'Pusat'}\n`),
+            ESCPOS.encode(`Waktu  : ${new Date().toLocaleString('id-ID')}\n`),
+            ESCPOS.encode('--------------------------------\n\n\n'),
+        ];
+        const total = lines.reduce((sum, a) => sum + a.length, 0);
+        const merged = new Uint8Array(total);
+        let off = 0;
+        lines.forEach((a) => { merged.set(a, off); off += a.length; });
+        const ok = await this.print(merged);
+        if (ok) {
+            app.showToast('Tes cetak berhasil!', 'success');
+        }
+        return ok;
     }
 };
 
@@ -7387,26 +7421,36 @@ exportDashboard(type) {
                     <div><label class="block text-xs font-bold text-gray-500 mb-1">Rekening</label><input type="text" id="set-bank" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" value="${this.escapeHtml(this.state.bankAccount)}"></div>
                     
                     <div class="pt-2 border-t mt-2 flex gap-4 items-center">
-                        <div class="w-12 h-12 bg-gray-100 rounded overflow-hidden flex items-center justify-center border shrink-0">
+                        <button type="button" onclick="app.pickImage('logo')" class="w-12 h-12 bg-gray-100 hover:bg-blue-50 rounded overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Logo Aplikasi">
                             <img id="logo-prev" src="${this.state.appLogo||''}" class="${this.state.appLogo?'':'hidden'} w-full h-full object-cover">
-                            <i class="fa-solid fa-image text-gray-300 ${this.state.appLogo?'hidden':''}" id="logo-hold"></i>
-                        </div>
+                            <i class="fa-solid fa-image text-gray-400 ${this.state.appLogo?'hidden':''}" id="logo-hold"></i>
+                        </button>
                         <div class="flex-1 min-w-0">
-                            <label class="text-xs font-bold text-gray-500">Logo Aplikasi</label>
-                            <input type="file" accept="image/*" onchange="app.handleImageUpload(this, 'logo')" class="text-xs text-gray-500 block w-full mt-1">
-                            <button onclick="app.removeImage('logo')" class="text-[10px] text-red-500 font-bold hover:underline mt-1">Hapus Logo</button>
+                            <label class="text-xs font-bold text-gray-500 block">Logo Aplikasi</label>
+                            <div class="flex items-center gap-2 mt-1.5">
+                                <button type="button" onclick="app.pickImage('logo')" class="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold hover:bg-blue-100 transition">
+                                    <i class="fa-solid fa-upload mr-1"></i> Pilih Logo
+                                </button>
+                                <button type="button" onclick="app.removeImage('logo')" class="text-xs text-red-500 font-bold hover:underline">Hapus</button>
+                            </div>
+                            <input type="file" id="file-input-logo" accept="image/*" onchange="app.handleImageUpload(this, 'logo')" class="hidden">
                         </div>
                     </div>
 
                     <div class="pt-2 border-t mt-2 flex gap-4 items-center">
-                        <div class="w-12 h-12 bg-gray-100 rounded overflow-hidden flex items-center justify-center border shrink-0">
+                        <button type="button" onclick="app.pickImage('qris')" class="w-12 h-12 bg-gray-100 hover:bg-blue-50 rounded overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Gambar QRIS">
                             <img id="qris-prev" src="${this.state.qrisImage||''}" class="${this.state.qrisImage?'':'hidden'} w-full h-full object-cover">
-                            <i class="fa-solid fa-qrcode text-gray-300 ${this.state.qrisImage?'hidden':''}" id="qris-hold"></i>
-                        </div>
+                            <i class="fa-solid fa-qrcode text-gray-400 ${this.state.qrisImage?'hidden':''}" id="qris-hold"></i>
+                        </button>
                         <div class="flex-1 min-w-0">
-                            <label class="text-xs font-bold text-gray-500">Kode QRIS</label>
-                            <input type="file" accept="image/*" onchange="app.handleImageUpload(this, 'qris')" class="text-xs text-gray-500 block w-full mt-1">
-                            <button onclick="app.removeImage('qris')" class="text-[10px] text-red-500 font-bold hover:underline mt-1">Hapus QRIS</button>
+                            <label class="text-xs font-bold text-gray-500 block">Kode QRIS</label>
+                            <div class="flex items-center gap-2 mt-1.5">
+                                <button type="button" onclick="app.pickImage('qris')" class="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold hover:bg-blue-100 transition">
+                                    <i class="fa-solid fa-upload mr-1"></i> Pilih QRIS
+                                </button>
+                                <button type="button" onclick="app.removeImage('qris')" class="text-xs text-red-500 font-bold hover:underline">Hapus</button>
+                            </div>
+                            <input type="file" id="file-input-qris" accept="image/*" onchange="app.handleImageUpload(this, 'qris')" class="hidden">
                         </div>
                     </div>
 
@@ -7537,95 +7581,128 @@ exportDashboard(type) {
                 });
             },           
 
+            async pickImage(type) {
+                const isNative =
+                    typeof googleDriveBridge.isNativePlatform === 'function' &&
+                    googleDriveBridge.isNativePlatform() &&
+                    googleDriveBridge.nativeImagePicker &&
+                    typeof googleDriveBridge.nativeImagePicker.pickImage === 'function';
+
+                if (isNative) {
+                    try {
+                        const isQris = type === 'qris';
+                        const res = await googleDriveBridge.nativeImagePicker.pickImage({
+                            maxWidth: isQris ? 500 : 320,
+                            quality: isQris ? 88 : 75,
+                        });
+                        if (!res || res.cancelled || !res.dataUrl) {
+                            return;
+                        }
+                        await this.applyUploadedImageDataUrl(res.dataUrl, type);
+                    } catch (error) {
+                        console.error('Native image pick error:', error);
+                        this.showToast(error?.message || 'Gagal memilih gambar dari galeri.', 'error');
+                    }
+                    return;
+                }
+
+                // Desktop / Web browser fallback
+                const inputEl = document.getElementById(`file-input-${type}`);
+                if (inputEl) {
+                    inputEl.click();
+                }
+            },
+
+            async applyUploadedImageDataUrl(base64, type) {
+                let updateData = {};
+
+                // 1. UPDATE STATE & LOCALSTORAGE (safely wrapped so QuotaExceededError never blocks DB save)
+                if (type === 'logo') {
+                    this.state.appLogo = base64;
+                    this.state.appSettingsUpdatedAt = Date.now();
+                    try { localStorage.setItem('appLogo', base64); } catch {}
+                    const prevEl = document.getElementById('logo-prev');
+                    const holdEl = document.getElementById('logo-hold');
+                    if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
+                    if (holdEl) holdEl.classList.add('hidden');
+                    this.updateAppIdentity();
+                    updateData = { key: 'appLogo', value: base64 };
+                }
+                else if (type === 'qris') {
+                    this.state.qrisImage = base64;
+                    this.state.appSettingsUpdatedAt = Date.now();
+                    try { localStorage.setItem('qrisImage', base64); } catch {}
+                    const prevEl = document.getElementById('qris-prev');
+                    const holdEl = document.getElementById('qris-hold');
+                    if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
+                    if (holdEl) holdEl.classList.add('hidden');
+                    updateData = { key: 'qrisImage', value: base64 };
+                }
+                else if (type === 'receipt_logo') {
+                    const branchId = this.state.selectedReceiptBranchId || '__global__';
+                    const targetStore = branchId !== '__global__' ? this.state.stores.find(s => s.id === branchId) : null;
+
+                    if (targetStore) {
+                        const baseCfg = targetStore.receiptConfig || {
+                            header: this.state.receiptConfig?.header || '',
+                            footer: this.state.receiptConfig?.footer || ''
+                        };
+                        targetStore.receiptConfig = { ...baseCfg, logo: base64 };
+                        targetStore.updatedAt = Date.now();
+                        await this.saveStoreToDB(targetStore);
+                        await this.addToPendingUploads({
+                            type: 'store',
+                            action: 'update',
+                            data: targetStore
+                        });
+                    } else {
+                        if (!this.state.receiptConfig) this.state.receiptConfig = {};
+                        this.state.receiptConfig.logo = base64;
+                        this.state.appSettingsUpdatedAt = Date.now();
+                        try { localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig)); } catch {}
+                        await this.saveToIndexedDB();
+                        updateData = { key: 'receiptConfig', value: JSON.stringify(this.state.receiptConfig) };
+                    }
+
+                    const imgPrev = document.getElementById('rcpt-logo-prev');
+                    const iconHold = document.getElementById('rcpt-logo-hold');
+                    if (imgPrev) { imgPrev.src = base64; imgPrev.classList.remove('hidden'); }
+                    if (iconHold) iconHold.classList.add('hidden');
+                    if (this.state.currentMode === 'admin') {
+                        this.switchAdminTab('settings_receipt');
+                    }
+                }
+
+                await this.saveToIndexedDB();
+
+                if (updateData.key) {
+                    await this.addToPendingUploads({
+                        type: 'settings',
+                        action: 'updateSetting',
+                        key: updateData.key,
+                        value: updateData.value
+                    });
+                }
+
+                this.showToast('Gambar berhasil disimpan & disinkronkan', 'success');
+
+                if (this.isDeviceOnline()) {
+                    if (API_URL) {
+                        await this.uploadPendingData();
+                    } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                        googleDriveBridge.scheduleDriveSync();
+                    }
+                }
+            },
+
             async handleImageUpload(input, type) {
                 const file = input.files ? input.files[0] : (input.target ? input.target.files[0] : null);
-                
+
                 if (file) {
                     try {
                         this.showToast('Mengompres gambar...', 'info');
-                        
                         const base64 = await this.compressImage(file, type);
-                        
-                        let updateData = {};
-
-                        // 1. UPDATE STATE & LOCALSTORAGE (safely wrapped so QuotaExceededError never blocks DB save)
-                        if (type === 'logo') {
-                            this.state.appLogo = base64;
-                            this.state.appSettingsUpdatedAt = Date.now();
-                            try { localStorage.setItem('appLogo', base64); } catch {}
-                            const prevEl = document.getElementById('logo-prev');
-                            const holdEl = document.getElementById('logo-hold');
-                            if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
-                            if (holdEl) holdEl.classList.add('hidden');
-                            this.updateAppIdentity();
-                            updateData = { key: 'appLogo', value: base64 };
-                        } 
-                        else if (type === 'qris') {
-                            this.state.qrisImage = base64;
-                            this.state.appSettingsUpdatedAt = Date.now();
-                            try { localStorage.setItem('qrisImage', base64); } catch {}
-                            const prevEl = document.getElementById('qris-prev');
-                            const holdEl = document.getElementById('qris-hold');
-                            if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
-                            if (holdEl) holdEl.classList.add('hidden');
-                            updateData = { key: 'qrisImage', value: base64 };
-                        } 
-                        else if (type === 'receipt_logo') { 
-                            const branchId = this.state.selectedReceiptBranchId || '__global__';
-                            const targetStore = branchId !== '__global__' ? this.state.stores.find(s => s.id === branchId) : null;
-
-                            if (targetStore) {
-                                const baseCfg = targetStore.receiptConfig || {
-                                    header: this.state.receiptConfig?.header || '',
-                                    footer: this.state.receiptConfig?.footer || ''
-                                };
-                                targetStore.receiptConfig = { ...baseCfg, logo: base64 };
-                                targetStore.updatedAt = Date.now();
-                                await this.saveStoreToDB(targetStore);
-                                await this.addToPendingUploads({
-                                    type: 'store',
-                                    action: 'update',
-                                    data: targetStore
-                                });
-                            } else {
-                                if (!this.state.receiptConfig) this.state.receiptConfig = {};
-                                this.state.receiptConfig.logo = base64;
-                                this.state.appSettingsUpdatedAt = Date.now();
-                                try { localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig)); } catch {}
-                                await this.saveToIndexedDB();
-                                updateData = { key: 'receiptConfig', value: JSON.stringify(this.state.receiptConfig) };
-                            }
-
-                            const imgPrev = document.getElementById('rcpt-logo-prev');
-                            const iconHold = document.getElementById('rcpt-logo-hold');
-                            if (imgPrev) { imgPrev.src = base64; imgPrev.classList.remove('hidden'); }
-                            if (iconHold) iconHold.classList.add('hidden');
-                            if (this.state.currentMode === 'admin') {
-                                this.switchAdminTab('settings_receipt');
-                            }
-                        }
-
-                        await this.saveToIndexedDB();
-
-                        if (updateData.key) {
-                            await this.addToPendingUploads({
-                                type: 'settings',
-                                action: 'updateSetting',
-                                key: updateData.key,
-                                value: updateData.value
-                            });
-                        }
-
-                        this.showToast('Gambar berhasil disimpan & disinkronkan', 'success');
-
-                        if (this.isDeviceOnline()) {
-                             if (API_URL) {
-                                 await this.uploadPendingData();
-                             } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                                 googleDriveBridge.scheduleDriveSync();
-                             }
-                        }
-
+                        await this.applyUploadedImageDataUrl(base64, type);
                     } catch (error) {
                         console.error('Image upload error:', error);
                         this.showToast('Gagal proses gambar: ' + (error?.message || 'Format gambar tidak didukung'), 'error');
@@ -7634,7 +7711,7 @@ exportDashboard(type) {
                             if (input && 'value' in input) input.value = '';
                         } catch {}
                     }
-                } 
+                }
             }, 
 
                                                    
@@ -7987,14 +8064,19 @@ exportDashboard(type) {
                 <h4 class="font-bold text-gray-700 mb-4">Edit Konten ${targetStore ? `(${this.escapeHtml(targetStore.name)})` : '(Default)'}</h4>
                 <div class="space-y-4">
                     <div class="pb-4 border-b border-gray-100 flex gap-4 items-center">
-                        <div class="w-12 h-12 bg-gray-50 rounded overflow-hidden flex items-center justify-center border shrink-0">
+                        <button type="button" onclick="app.pickImage('receipt_logo')" class="w-12 h-12 bg-gray-50 hover:bg-blue-50 rounded overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Logo Struk">
                             <img id="rcpt-logo-prev" src="${effectiveCfg.logo||''}" class="${effectiveCfg.logo?'':'hidden'} w-full h-full object-contain">
-                            <i class="fa-solid fa-image text-gray-300 ${effectiveCfg.logo?'hidden':''}" id="rcpt-logo-hold"></i>
-                        </div>
+                            <i class="fa-solid fa-image text-gray-400 ${effectiveCfg.logo?'hidden':''}" id="rcpt-logo-hold"></i>
+                        </button>
                         <div class="flex-1 min-w-0">
-                            <label class="text-xs font-bold text-gray-500">Logo Struk</label>
-                            <input type="file" accept="image/*" onchange="app.handleImageUpload(this, 'receipt_logo')" class="text-xs text-gray-500 block w-full mt-1">
-                            <button onclick="app.removeImage('receipt_logo')" class="text-[10px] text-red-500 font-bold hover:underline mt-1">Hapus Logo</button>
+                            <label class="text-xs font-bold text-gray-500 block">Logo Struk</label>
+                            <div class="flex items-center gap-2 mt-1.5">
+                                <button type="button" onclick="app.pickImage('receipt_logo')" class="px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-xs font-bold hover:bg-blue-100 transition">
+                                    <i class="fa-solid fa-upload mr-1"></i> Pilih Logo Struk
+                                </button>
+                                <button type="button" onclick="app.removeImage('receipt_logo')" class="text-xs text-red-500 font-bold hover:underline">Hapus</button>
+                            </div>
+                            <input type="file" id="file-input-receipt_logo" accept="image/*" onchange="app.handleImageUpload(this, 'receipt_logo')" class="hidden">
                         </div>
                     </div>
                     <div>
@@ -8500,6 +8582,10 @@ renderProducts(productsToRender = this.state.products) {
         }
     } else if (skipBrowserPrint) {
         // Tidak ada printer Bluetooth terhubung saat checkout: jangan tampilkan pratinjau print browser
+        return;
+    } else if (typeof googleDriveBridge.isNativePlatform === 'function' && googleDriveBridge.isNativePlatform()) {
+        this.showToast('Printer Bluetooth belum terhubung. Hubungkan printer terlebih dahulu.', 'warning');
+        this.openBluetoothModal();
         return;
     }
 

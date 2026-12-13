@@ -1,6 +1,7 @@
 package com.nusapos.app;
 
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
@@ -14,14 +15,17 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     private ActivityResultLauncher<Intent> googleAccountPickerLauncher;
     private ActivityResultLauncher<IntentSenderRequest> googleAuthConsentLauncher;
+    private ActivityResultLauncher<String> imagePickerLauncher;
     private ActivityResultCallback<ActivityResult> pendingAccountPickerCallback;
     private ActivityResultCallback<ActivityResult> pendingAuthConsentCallback;
+    private ActivityResultCallback<Uri> pendingImagePickerCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         // Must register custom Capacitor plugins BEFORE super.onCreate()
         registerPlugin(NusaPosGoogleAuthPlugin.class);
         registerPlugin(NusaPosBluetoothPrinterPlugin.class);
+        registerPlugin(NusaPosImagePickerPlugin.class);
 
         super.onCreate(savedInstanceState);
 
@@ -43,6 +47,17 @@ public class MainActivity extends BridgeActivity {
                 pendingAuthConsentCallback = null;
                 if (cb != null) {
                     cb.onActivityResult(result);
+                }
+            }
+        );
+
+        imagePickerLauncher = registerForActivityResult(
+            new ActivityResultContracts.GetContent(),
+            uri -> {
+                ActivityResultCallback<Uri> cb = pendingImagePickerCallback;
+                pendingImagePickerCallback = null;
+                if (cb != null) {
+                    cb.onActivityResult(uri);
                 }
             }
         );
@@ -81,5 +96,13 @@ public class MainActivity extends BridgeActivity {
     ) {
         pendingAuthConsentCallback = callback;
         googleAuthConsentLauncher.launch(request);
+    }
+
+    public void launchImagePicker(
+        String mimeType,
+        ActivityResultCallback<Uri> callback
+    ) {
+        pendingImagePickerCallback = callback;
+        imagePickerLauncher.launch(mimeType);
     }
 }

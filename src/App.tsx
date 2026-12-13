@@ -63,6 +63,15 @@ const NativeBluetoothPrinter = registerPlugin<{
   isConnected: () => Promise<{ connected: boolean; name?: string; address?: string }>;
 }>('NusaPosBluetoothPrinter');
 
+const NativeImagePicker = registerPlugin<{
+  pickImage: (opts?: { maxWidth?: number; quality?: number }) => Promise<{
+    cancelled: boolean;
+    dataUrl?: string;
+    width?: number;
+    height?: number;
+  }>;
+}>('NusaPosImagePicker');
+
 applyPlugin(jsPDF);
 
 declare global {
@@ -293,6 +302,7 @@ export default function App() {
       },
       exportFileToDevice,
       nativeBluetoothPrinter: NativeBluetoothPrinter,
+      nativeImagePicker: NativeImagePicker,
     };
 
     const cleanup = initOriginalNusaPos({
