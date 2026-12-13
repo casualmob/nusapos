@@ -3872,133 +3872,188 @@ async addToCart(productId) {
                 const totalFinal = Math.round(calc.total);
                 
                 this.state.tempCashInput = '0'; 
+                this.state._cashAmountBeforeSwitch = '0';
                 document.getElementById('payment-total-display').innerText = `Rp ${totalFinal.toLocaleString()}`; 
                 document.getElementById('modal-payment').classList.remove('hidden'); 
-                this.selectPaymentMethod('cash'); 
+                this.selectPaymentMethod('cash', { force: true }); 
             },
             
             closePaymentModal() { 
+                this.state._cashAmountBeforeSwitch = '0';
                 document.getElementById('modal-payment').classList.add('hidden'); 
             },
 
-            
-           // Fungsi untuk menutup modal mobile
-    closeMobilePaymentDetail() {
-        document.getElementById('modal-payment-detail-mobile').classList.add('hidden');
-    },
+            getPaymentMethodLabel(method) {
+                const labels = {
+                    cash: 'Tunai',
+                    qris: 'QRIS',
+                    transfer: 'Transfer',
+                    edc: 'EDC',
+                    gofood: 'GoFood',
+                    grab: 'GrabFood'
+                };
+                return labels[method] || String(method || 'Tunai').toUpperCase();
+            },
 
-    // Fungsi Pilih Metode Pembayaran (UPDATE V2)
-    selectPaymentMethod(method) {
-        // 1. Update State
-        this.state.paymentMethod = method;
-        
-        // --- DETEKSI MOBILE/LANDSCAPE ---
-        // Layar dianggap mobile jika lebar < 1024px ATAU tinggi < 600px (HP Miring)
-        const isMobile = window.innerWidth < 1024 || window.innerHeight < 600;
-        
-        // 2. Update UI Tombol (Visual Feedback)
-        document.querySelectorAll('.pay-method-btn').forEach(btn => {
-            btn.className = 'pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center transition-all';
-            // Cek onclick attribute untuk highlight tombol aktif
-            if (btn.getAttribute('onclick').includes(`'${method}'`)) {
-                btn.className = 'pay-method-btn active p-2 rounded-lg border border-blue-600 bg-blue-50 text-blue-700 font-bold text-[10px] text-center shadow-sm transition-all';
-            }
-        });
-    
-        // 3. Siapkan Elemen UI
-        const infoSide = document.getElementById('payment-info-side');
-        const infoContent = document.getElementById('payment-info-content');
-        const paymentWindow = document.getElementById('payment-window');
-        
-        // Reset Style Mobile agar rapi
-        if (isMobile) {
-            if (paymentWindow) paymentWindow.style.width = '';
-            infoSide.style.height = "0px"; 
-            infoSide.style.width = "0px"; 
-            infoSide.classList.add('hidden'); // Sembunyikan panel samping di mobile
-        } else {
-             infoSide.classList.remove('hidden');
-        }
-    
-        // A. JIKA METODE NON-TUNAI (QRIS / TRANSFER)
-        if (method === 'qris' || method === 'transfer') {
-            let contentHtml = '';
-            const totalVal = Math.round(this.calculateCurrentTotal().total).toLocaleString();
-            
-            // Generate Konten HTML
-            if (method === 'qris') {
-                let qrContent = this.state.qrisImage ? 
-                    `<img src="${this.state.qrisImage}" class="w-48 h-48 object-contain mb-2 border-2 border-gray-100 rounded-xl shadow-sm mx-auto bg-white p-2">` : 
-                    `<div class="flex flex-col items-center justify-center bg-gray-50 h-48 w-48 rounded-xl border-2 border-dashed border-gray-300 mb-2 w-full"><i class="fa-solid fa-qrcode text-4xl text-gray-300 mb-2"></i><span class="text-[10px] text-gray-400 font-bold">QRIS Kosong</span></div>`;
-                
-                contentHtml = `
-                    <h3 class="font-bold text-lg text-gray-800 mb-1">${this.state.storeName}</h3>
-                    <p class="text-[10px] text-gray-400 mb-4">Scan QRIS untuk membayar</p>
-                    ${qrContent}
-                    <div class="mt-2">
-                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Total Tagihan</p>
-                        <p class="text-2xl font-black text-gray-800">Rp ${totalVal}</p>
-                    </div>
-                `;
-            } else {
-                contentHtml = `
-                    <div class="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mb-4 text-blue-600 shadow-sm mx-auto">
-                        <i class="fa-solid fa-building-columns text-2xl"></i>
-                    </div>
-                    <h3 class="font-bold text-lg text-gray-800 mb-1">Transfer Bank</h3>
-                    <p class="text-[10px] text-gray-400 mb-4">Silakan transfer ke rekening berikut</p>
-                    <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 w-full mb-4 text-center">
-                        <p class="text-[10px] text-gray-400 uppercase font-bold mb-1 tracking-widest">Nomor Rekening</p>
-                        <p class="text-lg font-bold text-gray-800 font-mono select-all break-all leading-relaxed">${this.state.bankAccount || '-'}</p>
-                    </div>
-                    <div>
-                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Total Tagihan</p>
-                        <p class="text-2xl font-black text-blue-600">Rp ${totalVal}</p>
-                    </div>
-                `;
-            }
-    
-            // --- LOGIKA UTAMA: Mobile vs Desktop ---
-            if (isMobile) {
-                // TAMPILKAN POPUP TENGAH (Mobile Landscape/Portrait)
-                document.getElementById('mobile-payment-content').innerHTML = contentHtml;
-                document.getElementById('modal-payment-detail-mobile').classList.remove('hidden');
-                
-                // Pastikan panel samping tertutup
-                if(!isMobile) {
-                    paymentWindow.style.width = "500px"; 
+            // Fungsi untuk menutup modal mobile (tetap di metode non-tunai yang dipilih)
+            closeMobilePaymentDetail() {
+                const modal = document.getElementById('modal-payment-detail-mobile');
+                if (modal) modal.classList.add('hidden');
+            },
+
+            // Batal dari popup QRIS/Transfer mobile -> kembalikan otomatis ke Tunai
+            cancelMobilePaymentDetail() {
+                this.closeMobilePaymentDetail();
+                const restoredCash = this.state._cashAmountBeforeSwitch || '0';
+                this.state._cashAmountBeforeSwitch = '0';
+                this.selectPaymentMethod('cash', { force: true });
+                if (parseInt(restoredCash, 10) > 0) {
+                    this.state.tempCashInput = String(restoredCash);
+                    this.updateCashDisplay();
                 }
-            } else {
-                // TAMPILKAN PANEL SAMPING (Desktop/Tablet Besar)
-                infoContent.innerHTML = contentHtml;
-                requestAnimationFrame(() => {
-                    paymentWindow.style.width = "750px"; 
-                    infoSide.style.width = "35%";
-                    infoSide.classList.remove('opacity-0', '-translate-x-full');
-                    infoSide.classList.add('opacity-100', 'translate-x-0');
+            },
+
+            // Fungsi Pilih Metode Pembayaran (UPDATE V3: Cegah salah tekan Tunai -> QRIS)
+            selectPaymentMethod(method, options = {}) {
+                const prevMethod = this.state.paymentMethod;
+                const currentCashAmount = parseInt(String(this.state.tempCashInput || '0').replace(/\D/g, ''), 10) || 0;
+                const targetLabel = this.getPaymentMethodLabel(method);
+
+                // Jika kasir sudah input uang tunai (mis. Uang Pas / 20.000) lalu tak sengaja menekan QRIS/non-tunai,
+                // minta konfirmasi terlebih dahulu agar tidak diam-diam tercatat sebagai QRIS.
+                if (!options.force && prevMethod === 'cash' && method !== 'cash' && currentCashAmount > 0) {
+                    this.showConfirm(
+                        `Uang tunai Rp ${currentCashAmount.toLocaleString()} sudah diinput. Yakin pindah metode pembayaran ke ${targetLabel}?`,
+                        () => {
+                            this.selectPaymentMethod(method, {
+                                force: true,
+                                previousCashInput: String(currentCashAmount)
+                            });
+                        }
+                    );
+                    return;
+                }
+
+                if (method !== 'cash') {
+                    this.state._cashAmountBeforeSwitch = options.previousCashInput || (prevMethod === 'cash' ? String(currentCashAmount) : '0');
+                } else {
+                    this.state._cashAmountBeforeSwitch = '0';
+                }
+
+                // 1. Update State
+                this.state.paymentMethod = method;
+                
+                // --- DETEKSI MOBILE/LANDSCAPE ---
+                // Layar dianggap mobile jika lebar < 1024px ATAU tinggi < 600px (HP Miring)
+                const isMobile = window.innerWidth < 1024 || window.innerHeight < 600;
+                
+                // 2. Update UI Tombol (Visual Feedback)
+                document.querySelectorAll('.pay-method-btn').forEach(btn => {
+                    btn.className = 'pay-method-btn p-2 rounded-lg border border-gray-200 bg-white text-gray-600 font-bold text-[10px] text-center transition-all';
+                    // Cek onclick attribute untuk highlight tombol aktif
+                    if (btn.getAttribute('onclick').includes(`'${method}'`)) {
+                        btn.className = 'pay-method-btn active p-2 rounded-lg border border-blue-600 bg-blue-50 text-blue-700 font-bold text-[10px] text-center shadow-sm transition-all';
+                    }
                 });
-            }
-    
-        } else { // B. TUNAI (CASH)
-            // Tutup semua panel info tambahan
-            this.closeMobilePaymentDetail();
             
-            if (!isMobile) {
-                requestAnimationFrame(() => {
-                    paymentWindow.style.width = "500px";
-                    infoSide.style.width = "0px";
-                    infoSide.classList.add('opacity-0', '-translate-x-full');
-                });
-            }
-        }
-    
-        // Reset input uang
-        this.state.tempCashInput = '0'; 
-        this.updateCashDisplay();
-    },
-         
+                // 3. Siapkan Elemen UI
+                const infoSide = document.getElementById('payment-info-side');
+                const infoContent = document.getElementById('payment-info-content');
+                const paymentWindow = document.getElementById('payment-window');
+                
+                // Reset Style Mobile agar rapi
+                if (isMobile) {
+                    if (paymentWindow) paymentWindow.style.width = '';
+                    if (infoSide) {
+                        infoSide.style.height = "0px"; 
+                        infoSide.style.width = "0px"; 
+                        infoSide.classList.add('hidden'); // Sembunyikan panel samping di mobile
+                    }
+                } else if (infoSide) {
+                    infoSide.classList.remove('hidden');
+                }
+            
+                // A. JIKA METODE NON-TUNAI (QRIS / TRANSFER)
+                if (method === 'qris' || method === 'transfer') {
+                    let contentHtml = '';
+                    const totalVal = Math.round(this.calculateCurrentTotal().total).toLocaleString();
+                    
+                    // Generate Konten HTML
+                    if (method === 'qris') {
+                        let qrContent = this.state.qrisImage ? 
+                            `<img src="${this.state.qrisImage}" class="w-48 h-48 object-contain mb-2 border-2 border-gray-100 rounded-xl shadow-sm mx-auto bg-white p-2">` : 
+                            `<div class="flex flex-col items-center justify-center bg-gray-50 h-48 w-48 rounded-xl border-2 border-dashed border-gray-300 mb-2 w-full"><i class="fa-solid fa-qrcode text-4xl text-gray-300 mb-2"></i><span class="text-[10px] text-gray-400 font-bold">QRIS Kosong</span></div>`;
+                        
+                        contentHtml = `
+                            <h3 class="font-bold text-lg text-gray-800 mb-1">${this.state.storeName}</h3>
+                            <p class="text-[10px] text-gray-400 mb-4">Scan QRIS untuk membayar</p>
+                            ${qrContent}
+                            <div class="mt-2">
+                                <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Total Tagihan</p>
+                                <p class="text-2xl font-black text-gray-800">Rp ${totalVal}</p>
+                            </div>
+                        `;
+                    } else {
+                        contentHtml = `
+                            <div class="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mb-4 text-blue-600 shadow-sm mx-auto">
+                                <i class="fa-solid fa-building-columns text-2xl"></i>
+                            </div>
+                            <h3 class="font-bold text-lg text-gray-800 mb-1">Transfer Bank</h3>
+                            <p class="text-[10px] text-gray-400 mb-4">Silakan transfer ke rekening berikut</p>
+                            <div class="bg-gray-50 p-4 rounded-xl border border-gray-100 w-full mb-4 text-center">
+                                <p class="text-[10px] text-gray-400 uppercase font-bold mb-1 tracking-widest">Nomor Rekening</p>
+                                <p class="text-lg font-bold text-gray-800 font-mono select-all break-all leading-relaxed">${this.state.bankAccount || '-'}</p>
+                            </div>
+                            <div>
+                                <p class="text-[10px] text-gray-400 font-bold uppercase tracking-widest mb-1">Total Tagihan</p>
+                                <p class="text-2xl font-black text-blue-600">Rp ${totalVal}</p>
+                            </div>
+                        `;
+                    }
+            
+                    // --- LOGIKA UTAMA: Mobile vs Desktop ---
+                    if (isMobile) {
+                        // TAMPILKAN POPUP TENGAH (Mobile Landscape/Portrait)
+                        const mobileContent = document.getElementById('mobile-payment-content');
+                        const mobileModal = document.getElementById('modal-payment-detail-mobile');
+                        const confirmBtn = document.getElementById('btn-confirm-mobile-pay-method');
+                        if (mobileContent) mobileContent.innerHTML = contentHtml;
+                        if (confirmBtn) confirmBtn.innerText = `Lanjut ${targetLabel}`;
+                        if (mobileModal) mobileModal.classList.remove('hidden');
+                    } else if (infoContent && infoSide && paymentWindow) {
+                        // TAMPILKAN PANEL SAMPING (Desktop/Tablet Besar)
+                        infoContent.innerHTML = contentHtml;
+                        requestAnimationFrame(() => {
+                            paymentWindow.style.width = "750px"; 
+                            infoSide.style.width = "35%";
+                            infoSide.classList.remove('opacity-0', '-translate-x-full');
+                            infoSide.classList.add('opacity-100', 'translate-x-0');
+                        });
+                    }
+            
+                } else { // B. TUNAI (CASH) atau NON-TUNAI TANPA POPUP (EDC/GoFood/GrabFood)
+                    // Tutup semua panel info tambahan
+                    this.closeMobilePaymentDetail();
+                    
+                    if (!isMobile && paymentWindow && infoSide) {
+                        requestAnimationFrame(() => {
+                            paymentWindow.style.width = "500px";
+                            infoSide.style.width = "0px";
+                            infoSide.classList.add('opacity-0', '-translate-x-full');
+                        });
+                    }
+                }
+            
+                // Reset input uang
+                this.state.tempCashInput = '0'; 
+                this.updateCashDisplay();
+            },
 
             setQuickCash(amount) {
+                // Menekan nominal cepat / Uang Pas selalu berarti pembayaran Tunai
+                if (this.state.paymentMethod !== 'cash') {
+                    this.selectPaymentMethod('cash', { force: true });
+                }
                 const calc = this.calculateCurrentTotal(); 
                 const totalWithTax = Math.round(calc.total);
                 
@@ -4012,6 +4067,10 @@ async addToCart(productId) {
             },
             
             numpad(val) { 
+                // Menekan tombol angka tunai selalu berarti pembayaran Tunai
+                if (this.state.paymentMethod !== 'cash') {
+                    this.selectPaymentMethod('cash', { force: true });
+                }
                 if(val === 'clear') { 
                     this.state.tempCashInput = '0'; 
                 } else { 
@@ -4024,25 +4083,59 @@ async addToCart(productId) {
             updateCashDisplay() {
                 const rawInput = this.state.tempCashInput.toString().replace(/\D/g, '');
                 const amount = parseInt(rawInput) || 0;
-                document.getElementById('cash-paid').value = amount.toLocaleString();
+                const cashPaidEl = document.getElementById('cash-paid');
+                if (cashPaidEl) cashPaidEl.value = amount.toLocaleString();
                 
                 const calc = this.calculateCurrentTotal();
                 const totalWithTax = Math.round(calc.total);
                 const change = amount - totalWithTax; 
                 const changeArea = document.getElementById('change-display-area'); 
                 const btnProcess = document.getElementById('btn-process-pay');
-                
-                if (this.state.paymentMethod !== 'cash') { 
-                    changeArea.classList.add('hidden'); 
-                    btnProcess.disabled = false; 
+                const inputLabel = document.getElementById('payment-input-label');
+                const quickCashContainer = document.getElementById('quick-cash-container');
+                const numpadGrid = document.getElementById('payment-numpad-grid');
+                const method = this.state.paymentMethod || 'cash';
+                const methodLabel = this.getPaymentMethodLabel(method).toUpperCase();
+
+                const methodBtnClassMap = {
+                    cash: 'bg-gray-900 text-white',
+                    qris: 'bg-purple-600 text-white',
+                    transfer: 'bg-blue-600 text-white',
+                    edc: 'bg-indigo-600 text-white',
+                    gofood: 'bg-emerald-600 text-white',
+                    grab: 'bg-green-600 text-white'
+                };
+                const activeBtnColor = methodBtnClassMap[method] || 'bg-gray-900 text-white';
+
+                if (btnProcess && !this.state.isProcessing) {
+                    btnProcess.innerText = `BAYAR ${methodLabel}`;
+                    btnProcess.className = `w-full ${activeBtnColor} py-2 rounded-lg font-bold text-xs shadow-lg mt-2 transition-all disabled:opacity-50 disabled:cursor-not-allowed`;
+                }
+
+                if (method !== 'cash') { 
+                    if (changeArea) changeArea.classList.add('hidden'); 
+                    if (btnProcess) btnProcess.disabled = false; 
+                    if (inputLabel) {
+                        inputLabel.innerText = `Mode ${methodLabel} (Non-Tunai)`;
+                        inputLabel.className = 'absolute top-1 left-2 text-[8px] font-bold text-purple-600 uppercase';
+                    }
+                    if (quickCashContainer) quickCashContainer.classList.add('opacity-60');
+                    if (numpadGrid) numpadGrid.classList.add('opacity-60');
                 } else { 
+                    if (inputLabel) {
+                        inputLabel.innerText = 'Input Tunai';
+                        inputLabel.className = 'absolute top-1 left-2 text-[8px] font-bold text-blue-600 uppercase';
+                    }
+                    if (quickCashContainer) quickCashContainer.classList.remove('opacity-60');
+                    if (numpadGrid) numpadGrid.classList.remove('opacity-60');
                     if(change >= 0) { 
-                        changeArea.classList.remove('hidden'); 
-                        document.getElementById('change-amount').innerText = `Rp ${change.toLocaleString()}`; 
-                        btnProcess.disabled = false; 
+                        if (changeArea) changeArea.classList.remove('hidden'); 
+                        const changeAmountEl = document.getElementById('change-amount');
+                        if (changeAmountEl) changeAmountEl.innerText = `Rp ${change.toLocaleString()}`; 
+                        if (btnProcess) btnProcess.disabled = false; 
                     } else { 
-                        changeArea.classList.add('hidden'); 
-                        btnProcess.disabled = true;
+                        if (changeArea) changeArea.classList.add('hidden'); 
+                        if (btnProcess) btnProcess.disabled = true;
                     } 
                 }
             },
@@ -4225,6 +4318,7 @@ async addToCart(productId) {
                     btn.innerText = originalText; 
                     btn.disabled = false; 
                     btn.classList.remove('opacity-75', 'cursor-not-allowed'); 
+                    this.updateCashDisplay();
                 }
             },
                     

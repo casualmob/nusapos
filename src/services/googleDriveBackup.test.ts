@@ -2266,3 +2266,35 @@ test('GDRV-31: Native Android NusaPosImagePickerPlugin is registered and wired f
   assert.match(engineSrc, /app\.pickImage\('qris'\)/);
   assert.match(engineSrc, /app\.pickImage\('receipt_logo'\)/);
 });
+
+test('GDRV-32: Payment modal prevents accidental Tunai -> QRIS switch and auto-reverts to cash on quick-cash/numpad', () => {
+  const engineSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/legacy/nusaPosEngine.js'),
+    'utf8'
+  );
+  const markupSrc = fs.readFileSync(
+    path.resolve(process.cwd(), 'src/legacy/nusaPosMarkup.html'),
+    'utf8'
+  );
+
+  // Guard switching from cash -> non-cash when cash nominal already entered
+  assert.match(
+    engineSrc,
+    /!options\.force\s*&&\s*prevMethod\s*===\s*'cash'\s*&&\s*method\s*!==\s*'cash'\s*&&\s*currentCashAmount\s*>\s*0/
+  );
+  assert.match(engineSrc, /Uang tunai Rp \$\{currentCashAmount\.toLocaleString\(\)\} sudah diinput/);
+
+  // Auto-switch back to cash when tapping quick cash or numpad
+  assert.match(engineSrc, /setQuickCash\(amount\)\s*\{[\s\S]*?if\s*\(this\.state\.paymentMethod\s*!==\s*'cash'\)\s*\{\s*this\.selectPaymentMethod\('cash',\s*\{\s*force:\s*true\s*\}\);/);
+  assert.match(engineSrc, /numpad\(val\)\s*\{[\s\S]*?if\s*\(this\.state\.paymentMethod\s*!==\s*'cash'\)\s*\{\s*this\.selectPaymentMethod\('cash',\s*\{\s*force:\s*true\s*\}\);/);
+
+  // Explicit active payment method label on Pay button
+  assert.match(engineSrc, /btnProcess\.innerText\s*=\s*`BAYAR \$\{methodLabel\}`/);
+
+  // Mobile QRIS/Transfer popup has explicit Batal (Tunai) cancel action
+  assert.match(engineSrc, /cancelMobilePaymentDetail\(\)/);
+  assert.match(markupSrc, /onclick="app\.cancelMobilePaymentDetail\(\)"/);
+  assert.match(markupSrc, /Batal \(Tunai\)/);
+  assert.match(markupSrc, /id="btn-confirm-mobile-pay-method"/);
+});
+
