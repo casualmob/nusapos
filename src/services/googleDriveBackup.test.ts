@@ -2177,3 +2177,68 @@ test('GDRV-29: Native Android Bluetooth SPP printer plugin and Capacitor PDF/Exc
   assert.match(engineSrc, /saveJsPdfDocument\(/);
 });
 
+test('GDRV-30: merge_dedupe never overwrites newer local app_settings (appLogo/qrisImage) with an older Drive backup', async () => {
+  const remoteDb = new SQLiteAdapter({ driver: new InMemorySqliteDriver() });
+  const localDb = new SQLiteAdapter({ driver: new InMemorySqliteDriver() });
+  await remoteDb.open();
+  await localDb.open();
+
+  const store = {
+    id: 'store_pusat',
+    branch_id: 'store_pusat',
+    name: 'Cabang Pusat',
+    username: 'pusat',
+    terminalId: 'K01',
+    cashierName: 'Admin',
+    active: true,
+    updatedAt: 1000,
+  };
+  await remoteDb.put('stores', store);
+  await localDb.put('stores', store);
+
+  await remoteDb.put('settings', {
+    key: 'app_settings',
+    value: {
+      storeName: 'Toko Lama',
+      appLogo: 'data:image/jpeg;base64,OLD_LOGO',
+      qrisImage: 'data:image/jpeg;base64,OLD_QRIS',
+      updatedAt: 1000,
+    },
+  });
+  await localDb.put('settings', {
+    key: 'app_settings',
+    value: {
+      storeName: 'Toko Baru',
+      appLogo: 'data:image/jpeg;base64,NEW_LOGO',
+      qrisImage: 'data:image/jpeg;base64,NEW_QRIS',
+      updatedAt: 2000,
+    },
+  });
+
+  const remotePkg = await buildBackupPackage(remoteDb, {
+    branchId: 'store_pusat',
+    scope: 'full_database',
+    reason: 'auto_sync',
+    createdByRole: 'admin',
+  });
+
+  const mergeRes = await restoreBackupPackage(localDb, JSON.stringify(remotePkg), {
+    accessContext: { sessionRole: 'admin', sessionBranchId: 'store_pusat' },
+    mode: 'merge_dedupe',
+    skipPreRestoreBackup: true,
+    preserveCurrentBranchSetting: true,
+  });
+
+  assert.equal(mergeRes.ok, true);
+  const after = await localDb.get<{ key: string; value?: { appLogo?: string; qrisImage?: string } }>(
+    'settings',
+    'app_settings'
+  );
+  assert.equal(after?.value?.appLogo, 'data:image/jpeg;base64,NEW_LOGO');
+  assert.equal(after?.value?.qrisImage, 'data:image/jpeg;base64,NEW_QRIS');
+
+  remoteDb.close();
+  localDb.close();
+});
+
+

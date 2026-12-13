@@ -911,6 +911,7 @@ const BLE = {
                         this.state.storeAddress = settings.storeAddress ?? '';
                         this.state.defaultTax = settings.defaultTax || 0;
                         this.state.defaultService = settings.defaultService || 0;
+                        this.state.appSettingsUpdatedAt = Number(settings.updatedAt || 0);
                         if (Array.isArray(settings.customCategories)) {
                             this.state.customCategories = typeof posLogic.parseStoredCategories === 'function'
                                 ? posLogic.parseStoredCategories(settings.customCategories)
@@ -1193,7 +1194,8 @@ const BLE = {
                         storeAddress: this.state.storeAddress,
                         defaultTax: this.state.defaultTax,
                         defaultService: this.state.defaultService,
-                        customCategories: this.state.customCategories || []
+                        customCategories: this.state.customCategories || [],
+                        updatedAt: this.state.appSettingsUpdatedAt || 0
                     };
                     await db.put('settings', { key: 'app_settings', value: appSettings });
                     
@@ -3318,6 +3320,7 @@ async uploadPendingData(options = {}) {
                             if (s.defaultTax !== undefined) this.state.defaultTax = s.defaultTax;
                             if (s.defaultService !== undefined) this.state.defaultService = s.defaultService;
                             if (Array.isArray(s.customCategories)) this.state.customCategories = s.customCategories;
+                            if (s.updatedAt !== undefined) this.state.appSettingsUpdatedAt = Number(s.updatedAt || 0);
                         }
                         this.state.branchInventory = allInv;
                         this.state.products = this.applyBranchInventoryOverlay(allProds, allInv, activeBranchId);
@@ -5685,14 +5688,80 @@ exportDashboard(type) {
     const storeIdFilter = this.state.dashboardStoreFilter || 'all';
     const selectedStore = (this.state.stores || []).find(s => s.id === storeIdFilter);
     const branchLabel = storeIdFilter === 'all' ? 'Semua Cabang' : (selectedStore?.name || 'Cabang');
-    const filename = `Laporan_Penjualan_Produk_${sDate}_${eDate}`;
-    
-    const dataToExport = [...(this.state.currentMenuAnalysis || [])].sort((a, b) => b.qty - a.qty || b.revenue - a.revenue);
-    const lowStockData = typeof posLogic.getLowStockProducts === 'function'
-        ? posLogic.getLowStockProducts(this.state.products || [], this.state.stores || [], storeIdFilter, 5, 'all').items
-        : [];
+    const filename = `Laporan_Dashboard_${sDate}_${eDate}`;
+
+    const snap = typeof adminDashboardMetrics.buildAdminDashboardSnapshot === 'function'
+        ? adminDashboardMetrics.buildAdminDashboardSnapshot({
+            transactions: this.getAdminTransactions(),
+            products: this.state.products || [],
+            stores: this.state.stores || [],
+            customers: this.state.customers || [],
+            dateStart: sDate,
+            dateEnd: eDate,
+            storeIdFilter,
+        })
+        : {
+            revenue: 0,
+            txCount: 0,
+            avgOrderValue: 0,
+            itemsSold: 0,
+            estimatedProfit: 0,
+            profitMarginPct: 0,
+            stockHealthPct: 100,
+            lowStock: { totalLowCount: 0, items: [] },
+            rankedProducts: this.state.currentMenuAnalysis || [],
+            paymentBreakdown: [],
+        };
+
+    const dataToExport = [...(snap.rankedProducts || this.state.currentMenuAnalysis || [])].sort(
+        (a, b) => (b.qty || 0) - (a.qty || 0) || (b.revenue || 0) - (a.revenue || 0)
+    );
     const totalQty = dataToExport.reduce((sum, m) => sum + (m.qty || 0), 0);
     const totalRev = dataToExport.reduce((sum, m) => sum + (m.revenue || 0), 0);
+
+    const resolveStockMeta = (prod) => {
+        if (!prod || prod.stock === null || prod.stock === undefined || prod.stock === '') {
+            return { qtyLabel: 'Unlimited', qtyRaw: 'Unlimited', status: 'UNLIMITED', rank: 3 };
+        }
+        const n = Number(prod.stock);
+        if (!Number.isFinite(n)) {
+            return { qtyLabel: 'Unlimited', qtyRaw: 'Unlimited', status: 'UNLIMITED', rank: 3 };
+        }
+        if (n <= 0) {
+            return { qtyLabel: '0 pcs', qtyRaw: 0, status: 'HABIS', rank: 0 };
+        }
+        if (n <= 5) {
+            return { qtyLabel: `${n} pcs`, qtyRaw: n, status: 'MENIPIS', rank: 1 };
+        }
+        return { qtyLabel: `${n} pcs`, qtyRaw: n, status: 'AMAN', rank: 2 };
+    };
+
+    const storeNameById = new Map((this.state.stores || []).map(s => [String(s.id), s.name]));
+    const prodByName = new Map((this.state.products || []).map(p => [String(p.name || '').toLowerCase(), p]));
+
+    // Build complete stock list for selected branch/all branches, sorted HABIS -> MENIPIS -> AMAN -> UNLIMITED
+    const allStockRows = (this.state.products || [])
+        .filter(p => storeIdFilter === 'all' || !p.storeId || p.storeId === 'all' || p.storeId === storeIdFilter)
+        .map(p => {
+            const meta = resolveStockMeta(p);
+            const bName = (!p.storeId || p.storeId === 'all')
+                ? 'Semua Cabang'
+                : (storeNameById.get(String(p.storeId)) || branchLabel);
+            return {
+                name: p.name || '-',
+                barcode: p.barcode || '-',
+                category: p.category || 'Umum',
+                branchName: bName,
+                price: Number(p.price || 0),
+                ...meta,
+            };
+        })
+        .sort((a, b) => a.rank - b.rank || (Number(a.qtyRaw) || 0) - (Number(b.qtyRaw) || 0) || a.name.localeCompare(b.name));
+
+    const formatRp = (val) => {
+        const n = Number(val || 0);
+        return n < 0 ? `-Rp ${Math.abs(n).toLocaleString('id-ID')}` : `Rp ${n.toLocaleString('id-ID')}`;
+    };
 
     const safeCsv = (val) => {
         const s = String(val ?? '').replace(/"/g, '""');
@@ -5701,91 +5770,186 @@ exportDashboard(type) {
 
     if (type === 'excel') {
         let csvContent = "\uFEFF";
-        csvContent += `LAPORAN PENJUALAN PRODUK (TERBANYAK KE TERSEDIKIT)\n`;
+        csvContent += `LAPORAN RINGKASAN DASHBOARD - ${safeCsv(this.state.storeName || 'NUSAPOS')}\n`;
         csvContent += `Periode,${safeCsv(`${sDate} s/d ${eDate}`)}\n`;
-        csvContent += `Cabang,${safeCsv(branchLabel)}\n\n`;
-        csvContent += "No,Nama Produk,Kategori,Total Terjual (Qty),Rata-rata per Hari,Total Penjualan (Rp)\n";
-        dataToExport.forEach((m, idx) => {
-            csvContent += `${idx + 1},${safeCsv(m.name)},${safeCsv(m.category)},${m.qty},${m.avgQty},${m.revenue}\n`;
-        });
-        csvContent += `,,TOTAL,${totalQty},,${totalRev}\n`;
+        csvContent += `Cabang,${safeCsv(branchLabel)}\n`;
+        csvContent += `Dicetak,${safeCsv(new Date().toLocaleString('id-ID'))}\n\n`;
 
-        if (lowStockData.length > 0) {
-            csvContent += `\nDAFTAR STOK ITEM MENIPIS (< 5 pcs)\n`;
-            csvContent += "No,Nama Item,Barcode,Kategori,Cabang,Sisa Stok,Harga (Rp)\n";
-            lowStockData.forEach((item, idx) => {
-                csvContent += `${idx + 1},${safeCsv(item.name)},${safeCsv(item.barcode || '-')},${safeCsv(item.category)},${safeCsv(item.branchName)},${item.stock},${item.price}\n`;
-            });
-        }
+        csvContent += `RINGKASAN KEUANGAN & OPERASIONAL\n`;
+        csvContent += `Metrik,Nilai\n`;
+        csvContent += `Total Pendapatan (Rp),${snap.revenue}\n`;
+        csvContent += `Total Transaksi,${snap.txCount}\n`;
+        csvContent += `Rata-rata per Transaksi (Rp),${snap.avgOrderValue}\n`;
+        csvContent += `Total Item Terjual (Qty),${snap.itemsSold}\n`;
+        csvContent += `Estimasi Laba (Rp),${snap.estimatedProfit}\n`;
+        csvContent += `Margin Laba (%),${snap.profitMarginPct}%\n`;
+        csvContent += `Kesehatan Stok (%),${snap.stockHealthPct}%\n`;
+        csvContent += `Jumlah Item Stok Menipis/Habis,${snap.lowStock?.totalLowCount ?? 0}\n\n`;
+
+        csvContent += `RINGKASAN JENIS TRANSAKSI (METODE PEMBAYARAN)\n`;
+        csvContent += `Jenis Transaksi,Jumlah Transaksi,Total (Rp),Persentase (%)\n`;
+        (snap.paymentBreakdown || []).forEach((pm) => {
+            csvContent += `${safeCsv(pm.label)},${pm.txCount},${pm.amount},${pm.pct}%\n`;
+        });
+        csvContent += `\n`;
+
+        csvContent += `LAPORAN PENJUALAN PRODUK (TERBANYAK KE TERSEDIKIT)\n`;
+        csvContent += `No,Nama Produk,Kategori,Total Terjual (Qty),Rata-rata per Hari,Sisa Stok,Status Stok,Total Penjualan (Rp)\n`;
+        dataToExport.forEach((m, idx) => {
+            const matchedProd = prodByName.get(String(m.name || '').toLowerCase());
+            const sMeta = resolveStockMeta(matchedProd);
+            csvContent += `${idx + 1},${safeCsv(m.name)},${safeCsv(m.category)},${m.qty},${m.avgQty},${safeCsv(sMeta.qtyRaw)},${safeCsv(sMeta.status)},${m.revenue}\n`;
+        });
+        csvContent += `,,TOTAL,${totalQty},,,,${totalRev}\n\n`;
+
+        csvContent += `DAFTAR STOK & STATUS PRODUK\n`;
+        csvContent += `No,Nama Produk,Barcode,Kategori,Cabang,Sisa Stok,Status Stok,Harga Jual (Rp)\n`;
+        allStockRows.forEach((item, idx) => {
+            csvContent += `${idx + 1},${safeCsv(item.name)},${safeCsv(item.barcode)},${safeCsv(item.category)},${safeCsv(item.branchName)},${safeCsv(item.qtyRaw)},${safeCsv(item.status)},${item.price}\n`;
+        });
 
         exportDeviceFile({
             filename: `${filename}.csv`,
             mimeType: 'text/csv;charset=utf-8;',
-            textContent: `\uFEFF${csvContent}`,
-            dialogTitle: 'Simpan / Bagikan Laporan Penjualan (Excel CSV)',
+            textContent: csvContent,
+            dialogTitle: 'Simpan / Bagikan Laporan Dashboard (Excel CSV)',
         }).then((res) => {
-            this.showToast(res?.message || 'Excel penjualan tersimpan', 'success');
+            this.showToast(res?.message || 'Excel dashboard tersimpan', 'success');
         }).catch((err) => {
-            this.showToast(err?.message || 'Gagal menyimpan Excel penjualan', 'error');
+            this.showToast(err?.message || 'Gagal menyimpan Excel dashboard', 'error');
         });
     } else if (type === 'pdf') {
         if (!window.jspdf) return this.showToast('Library PDF belum dimuat. Cek koneksi internet.', 'error');
-        const { jsPDF } = window.jspdf; 
+        const { jsPDF } = window.jspdf;
         const doc = new jsPDF();
-        
+
         doc.setFontSize(14);
-        doc.text(`Laporan Penjualan Produk`, 14, 15);
-        doc.setFontSize(10);
-        doc.text(`Periode: ${sDate} s/d ${eDate}  |  Cabang: ${branchLabel}`, 14, 22);
-        doc.text(`Urutan: Barang Paling Banyak Terjual ke Paling Sedikit`, 14, 28);
-        
-        const rows = dataToExport.map((m, idx) => [
-            String(idx + 1),
-            m.name, 
-            m.category, 
-            `${m.qty} pcs`, 
-            String(m.avgQty), 
-            `Rp ${m.revenue.toLocaleString()}`
-        ]);
-        if (rows.length > 0) {
-            rows.push(['', 'TOTAL PENJUALAN', '', `${totalQty} pcs`, '', `Rp ${totalRev.toLocaleString()}`]);
-        }
-        
-        doc.autoTable({ 
-            head: [["No", "Nama Produk", "Kategori", "Terjual", "Rata2/Hari", "Omset"]], 
-            body: rows.length > 0 ? rows : [['-', 'Belum ada penjualan pada periode ini', '-', '-', '-', '-']], 
-            startY: 34,
+        doc.text(`Laporan Dashboard — ${this.state.storeName || 'NUSAPOS'}`, 14, 15);
+        doc.setFontSize(9.5);
+        doc.text(`Periode: ${sDate} s/d ${eDate}  |  Cabang: ${branchLabel}`, 14, 21);
+        doc.text(`Dicetak: ${new Date().toLocaleString('id-ID')}`, 14, 26);
+
+        // 1. Ringkasan KPI
+        doc.autoTable({
+            head: [['Ringkasan Dashboard', 'Nilai', 'Ringkasan Stok & Laba', 'Nilai']],
+            body: [
+                ['Total Pendapatan', formatRp(snap.revenue), 'Estimasi Laba', `${formatRp(snap.estimatedProfit)} (${snap.profitMarginPct}%)`],
+                ['Total Transaksi', `${snap.txCount} transaksi`, 'Kesehatan Stok', `${snap.stockHealthPct}% aman`],
+                ['Rata-rata Order', formatRp(snap.avgOrderValue), 'Stok Menipis / Habis', `${snap.lowStock?.totalLowCount ?? 0} item`],
+                ['Total Item Terjual', `${snap.itemsSold} pcs`, 'Total Produk', `${allStockRows.length} item`],
+            ],
+            startY: 31,
             theme: 'grid',
-            styles: { fontSize: 8 },
-            headStyles: { fillColor: [37, 99, 235] }
+            styles: { fontSize: 8.5 },
+            headStyles: { fillColor: [16, 91, 255] },
         });
 
-        if (lowStockData.length > 0) {
-            const afterSalesY = (doc.lastAutoTable && doc.lastAutoTable.finalY ? doc.lastAutoTable.finalY : 50) + 10;
-            doc.setFontSize(11);
-            doc.text(`Daftar Stok Item Menipis (< 5 pcs)`, 14, afterSalesY);
-            doc.autoTable({
-                head: [["No", "Nama Item", "Kategori", "Cabang", "Sisa Stok"]],
-                body: lowStockData.map((item, idx) => [
+        // 2. Jenis Transaksi (Metode Pembayaran)
+        const afterKpiY = (doc.lastAutoTable?.finalY || 62) + 8;
+        doc.setFontSize(11);
+        doc.text('Ringkasan Jenis Transaksi (Metode Pembayaran)', 14, afterKpiY);
+        const payRows = (snap.paymentBreakdown || []).map((pm) => [
+            pm.label,
+            `${pm.txCount} trx`,
+            formatRp(pm.amount),
+            `${pm.pct}%`,
+        ]);
+        doc.autoTable({
+            head: [['Jenis Transaksi', 'Jumlah Transaksi', 'Total Pendapatan', 'Porsi']],
+            body: payRows.length > 0 ? payRows : [['-', '0 trx', 'Rp 0', '0%']],
+            startY: afterKpiY + 3,
+            theme: 'grid',
+            styles: { fontSize: 8.5 },
+            headStyles: { fillColor: [16, 185, 129] },
+        });
+
+        // 3. Penjualan Produk
+        const afterPayY = (doc.lastAutoTable?.finalY || 110) + 8;
+        doc.setFontSize(11);
+        doc.text('Laporan Penjualan Produk (Terbanyak ke Tersedikit)', 14, afterPayY);
+        const rows = dataToExport.map((m, idx) => {
+            const matchedProd = prodByName.get(String(m.name || '').toLowerCase());
+            const sMeta = resolveStockMeta(matchedProd);
+            return [
+                String(idx + 1),
+                m.name,
+                m.category,
+                `${m.qty} pcs`,
+                String(m.avgQty),
+                sMeta.qtyLabel,
+                sMeta.status,
+                formatRp(m.revenue),
+            ];
+        });
+        if (rows.length > 0) {
+            rows.push(['', 'TOTAL PENJUALAN', '', `${totalQty} pcs`, '', '', '', formatRp(totalRev)]);
+        }
+
+        doc.autoTable({
+            head: [['No', 'Nama Produk', 'Kategori', 'Terjual', 'Rata2/Hr', 'Sisa Stok', 'Status', 'Omset']],
+            body: rows.length > 0 ? rows : [['-', 'Belum ada penjualan pada periode ini', '-', '-', '-', '-', '-', '-']],
+            startY: afterPayY + 3,
+            theme: 'grid',
+            styles: { fontSize: 7.5 },
+            headStyles: { fillColor: [37, 99, 235] },
+            didParseCell: (hookData) => {
+                if (hookData.section === 'body' && hookData.column.index === 6) {
+                    const txt = String(hookData.cell.raw || '');
+                    if (txt === 'HABIS') {
+                        hookData.cell.styles.textColor = [220, 38, 38];
+                        hookData.cell.styles.fontStyle = 'bold';
+                    } else if (txt === 'MENIPIS') {
+                        hookData.cell.styles.textColor = [217, 119, 6];
+                        hookData.cell.styles.fontStyle = 'bold';
+                    }
+                }
+            },
+        });
+
+        // 4. Daftar Stok & Status Produk
+        const afterSalesY = (doc.lastAutoTable?.finalY || 160) + 8;
+        doc.setFontSize(11);
+        doc.text('Daftar Stok & Status Produk (Habis / Menipis / Aman)', 14, afterSalesY);
+        doc.autoTable({
+            head: [['No', 'Nama Produk', 'Kategori', 'Cabang', 'Sisa Stok', 'Status Stok', 'Harga']],
+            body: allStockRows.length > 0
+                ? allStockRows.map((item, idx) => [
                     String(idx + 1),
                     item.name,
                     item.category,
                     item.branchName,
-                    item.stock <= 0 ? 'Habis (0)' : `${item.stock} pcs`
-                ]),
-                startY: afterSalesY + 4,
-                theme: 'grid',
-                styles: { fontSize: 8 },
-                headStyles: { fillColor: [220, 38, 38] }
-            });
-        }
-        
-        saveJsPdfDocument(doc, `${filename}.pdf`, 'Simpan / Bagikan Laporan Penjualan (PDF)')
+                    item.qtyLabel,
+                    item.status,
+                    formatRp(item.price),
+                ])
+                : [['-', 'Belum ada data produk', '-', '-', '-', '-', '-']],
+            startY: afterSalesY + 3,
+            theme: 'grid',
+            styles: { fontSize: 7.5 },
+            headStyles: { fillColor: [220, 38, 38] },
+            didParseCell: (hookData) => {
+                if (hookData.section === 'body' && hookData.column.index === 5) {
+                    const txt = String(hookData.cell.raw || '');
+                    if (txt === 'HABIS') {
+                        hookData.cell.styles.textColor = [220, 38, 38];
+                        hookData.cell.styles.fontStyle = 'bold';
+                    } else if (txt === 'MENIPIS') {
+                        hookData.cell.styles.textColor = [217, 119, 6];
+                        hookData.cell.styles.fontStyle = 'bold';
+                    } else if (txt === 'AMAN') {
+                        hookData.cell.styles.textColor = [22, 163, 74];
+                        hookData.cell.styles.fontStyle = 'bold';
+                    }
+                }
+            },
+        });
+
+        saveJsPdfDocument(doc, `${filename}.pdf`, 'Simpan / Bagikan Laporan Dashboard (PDF)')
             .then((res) => {
-                this.showToast(res?.message || 'PDF penjualan tersimpan', 'success');
+                this.showToast(res?.message || 'PDF dashboard tersimpan', 'success');
             })
             .catch((err) => {
-                this.showToast(err?.message || 'Gagal menyimpan PDF penjualan', 'error');
+                this.showToast(err?.message || 'Gagal menyimpan PDF dashboard', 'error');
             });
     }
 },
@@ -7316,6 +7480,7 @@ exportDashboard(type) {
                     this.state.defaultTax = p.defaultTax;
                     this.state.defaultService = p.defaultService;
                     this.state.receiptConfig = p.receiptConfig;
+                    this.state.appSettingsUpdatedAt = Date.now();
                     
                     // Save to IndexedDB
                     await this.saveToIndexedDB();
@@ -7383,22 +7548,26 @@ exportDashboard(type) {
                         
                         let updateData = {};
 
-                        // 1. UPDATE STATE & LOCALSTORAGE
+                        // 1. UPDATE STATE & LOCALSTORAGE (safely wrapped so QuotaExceededError never blocks DB save)
                         if (type === 'logo') {
                             this.state.appLogo = base64;
-                            localStorage.setItem('appLogo', base64);
-                            document.getElementById('logo-prev').src = base64;
-                            document.getElementById('logo-prev').classList.remove('hidden');
-                            document.getElementById('logo-hold').classList.add('hidden');
+                            this.state.appSettingsUpdatedAt = Date.now();
+                            try { localStorage.setItem('appLogo', base64); } catch {}
+                            const prevEl = document.getElementById('logo-prev');
+                            const holdEl = document.getElementById('logo-hold');
+                            if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
+                            if (holdEl) holdEl.classList.add('hidden');
                             this.updateAppIdentity();
                             updateData = { key: 'appLogo', value: base64 };
                         } 
                         else if (type === 'qris') {
                             this.state.qrisImage = base64;
-                            localStorage.setItem('qrisImage', base64);
-                            document.getElementById('qris-prev').src = base64;
-                            document.getElementById('qris-prev').classList.remove('hidden');
-                            document.getElementById('qris-hold').classList.add('hidden');
+                            this.state.appSettingsUpdatedAt = Date.now();
+                            try { localStorage.setItem('qrisImage', base64); } catch {}
+                            const prevEl = document.getElementById('qris-prev');
+                            const holdEl = document.getElementById('qris-hold');
+                            if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
+                            if (holdEl) holdEl.classList.add('hidden');
                             updateData = { key: 'qrisImage', value: base64 };
                         } 
                         else if (type === 'receipt_logo') { 
@@ -7411,6 +7580,7 @@ exportDashboard(type) {
                                     footer: this.state.receiptConfig?.footer || ''
                                 };
                                 targetStore.receiptConfig = { ...baseCfg, logo: base64 };
+                                targetStore.updatedAt = Date.now();
                                 await this.saveStoreToDB(targetStore);
                                 await this.addToPendingUploads({
                                     type: 'store',
@@ -7420,7 +7590,8 @@ exportDashboard(type) {
                             } else {
                                 if (!this.state.receiptConfig) this.state.receiptConfig = {};
                                 this.state.receiptConfig.logo = base64;
-                                localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig));
+                                this.state.appSettingsUpdatedAt = Date.now();
+                                try { localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig)); } catch {}
                                 await this.saveToIndexedDB();
                                 updateData = { key: 'receiptConfig', value: JSON.stringify(this.state.receiptConfig) };
                             }
@@ -7438,6 +7609,7 @@ exportDashboard(type) {
 
                         if (updateData.key) {
                             await this.addToPendingUploads({
+                                type: 'settings',
                                 action: 'updateSetting',
                                 key: updateData.key,
                                 value: updateData.value
@@ -7456,7 +7628,11 @@ exportDashboard(type) {
 
                     } catch (error) {
                         console.error('Image upload error:', error);
-                        this.showToast('Gagal proses gambar: ' + error.message, 'error');
+                        this.showToast('Gagal proses gambar: ' + (error?.message || 'Format gambar tidak didukung'), 'error');
+                    } finally {
+                        try {
+                            if (input && 'value' in input) input.value = '';
+                        } catch {}
                     }
                 } 
             }, 
@@ -7467,6 +7643,7 @@ exportDashboard(type) {
                 let pendingAdded = false;
                 if (type === 'logo') {
                     this.state.appLogo = null;
+                    this.state.appSettingsUpdatedAt = Date.now();
                     try { localStorage.removeItem('appLogo'); } catch {}
                     document.getElementById('logo-prev')?.classList.add('hidden'); 
                     document.getElementById('logo-hold')?.classList.remove('hidden');
@@ -7474,6 +7651,7 @@ exportDashboard(type) {
                     settingUpdate = { key: 'appLogo', value: '' };
                 } else if (type === 'qris') {
                     this.state.qrisImage = null;
+                    this.state.appSettingsUpdatedAt = Date.now();
                     try { localStorage.removeItem('qrisImage'); } catch {}
                     document.getElementById('qris-prev')?.classList.add('hidden'); 
                     document.getElementById('qris-hold')?.classList.remove('hidden');
@@ -7491,6 +7669,7 @@ exportDashboard(type) {
                                 logo: null
                             };
                         }
+                        targetStore.updatedAt = Date.now();
                         await this.saveStoreToDB(targetStore);
                         await this.addToPendingUploads({ type: 'store', action: 'update', data: targetStore });
                         pendingAdded = true;
@@ -7498,6 +7677,7 @@ exportDashboard(type) {
                     } else {
                         if (!this.state.receiptConfig) this.state.receiptConfig = {};
                         this.state.receiptConfig.logo = null;
+                        this.state.appSettingsUpdatedAt = Date.now();
                         try { localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig)); } catch {}
                         document.getElementById('rcpt-logo-prev')?.classList.add('hidden'); 
                         document.getElementById('rcpt-logo-hold')?.classList.remove('hidden');
@@ -7509,6 +7689,7 @@ exportDashboard(type) {
                 await this.saveToIndexedDB();
                 if (settingUpdate && !pendingAdded) {
                     await this.addToPendingUploads({
+                        type: 'settings',
                         action: 'updateSetting',
                         key: settingUpdate.key,
                         value: settingUpdate.value
@@ -7876,6 +8057,7 @@ exportDashboard(type) {
                             header,
                             footer
                         };
+                        targetStore.updatedAt = Date.now();
                         await this.saveStoreToDB(targetStore);
                         await this.addToPendingUploads({
                             type: 'store',
@@ -7889,7 +8071,8 @@ exportDashboard(type) {
                             header: header,
                             footer: footer
                         };
-                        localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig));
+                        this.state.appSettingsUpdatedAt = Date.now();
+                        try { localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig)); } catch {}
                         await this.saveToIndexedDB();
                         await this.addToPendingUploads({
                             type: 'settings',

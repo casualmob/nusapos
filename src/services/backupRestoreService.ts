@@ -1379,8 +1379,29 @@ export async function restoreBackupPackage(
       'nusapos_workspace_onboarding_v1',
       'nusapos_active_session_v1',
     ]);
+    const hasPendingLocalSettings = currentPending.some(
+      (op) =>
+        op.type === 'settings' ||
+        op.type === 'setting' ||
+        (op as { action?: string }).action === 'updateSetting'
+    );
+    const localAppSettingsUpdatedAt = Number(
+      (localAppSettingsBefore?.value as { updatedAt?: number } | undefined)?.updatedAt ?? 0
+    );
+
     for (const s of effectivePkg.payload.settings ?? []) {
       if (!s || typeof s.key !== 'string' || protectedSettingKeys.has(s.key)) continue;
+      if (isMergeMode && s.key === 'app_settings') {
+        const remoteUpdatedAt = Number(
+          (s.value as { updatedAt?: number } | undefined)?.updatedAt ?? 0
+        );
+        if (
+          hasPendingLocalSettings ||
+          (localAppSettingsUpdatedAt > 0 && localAppSettingsUpdatedAt >= remoteUpdatedAt)
+        ) {
+          continue;
+        }
+      }
       if (
         options.preserveCurrentBranchSetting &&
         s.key === 'app_settings' &&
