@@ -365,7 +365,7 @@ test('SQLITE-06: Persists product costPrice across save/read and migrates legacy
   const loaded = await sqlite.get<StoredProduct>('products', 'PRD-COST-1');
   assert.equal(loaded?.costPrice, 12500);
 
-  const projected = await sqlite.getAllProjectedProductsForBranch('store_pusat');
+  const projected = await sqlite.getProductsForBranch('store_pusat');
   assert.equal(projected.find((p) => p.id === 'PRD-COST-1')?.costPrice, 12500);
 
   sqlite.close();
