@@ -3069,18 +3069,59 @@ async uploadPendingData(options = {}) {
                             await recordOfflineLockFailure(offlineScope);
                             return showLoginError('Akun cabang tidak ditemukan atau belum pernah login online di perangkat ini');
                         }
-                        if (!candidate.offlineVerifier || typeof authClient.verifyOfflineVerifier !== 'function') {
-                            return showLoginError('Perangkat belum terverifikasi online dengan keamanan terbaru. Hubungkan internet untuk login pertama kali.');
-                        }
                         const expectedDomain = typeof authClient.buildCashierOfflineDomain === 'function'
                             ? authClient.buildCashierOfflineDomain(candidate.id, deviceId)
                             : `offline:cashier:${candidate.id}:${deviceId}`;
-                        const check = await authClient.verifyOfflineVerifier(password, candidate.offlineVerifier, expectedDomain);
+                        let check = (candidate.offlineVerifier && typeof authClient.verifyOfflineVerifier === 'function')
+                            ? await authClient.verifyOfflineVerifier(password, candidate.offlineVerifier, expectedDomain)
+                            : { ok: false, reason: 'MISSING' };
+
+                        // Jika verifier lokal belum ada / mismatch (misal baru restore Google Drive di perangkat baru),
+                        // verifikasi memakai portable workspaceVerifier yang terikat email owner, lalu buat verifier lokal perangkat ini.
+                        if (
+                            !check.ok &&
+                            (check.reason === 'MISSING' || check.reason === 'DOMAIN_MISMATCH') &&
+                            candidate.workspaceVerifier &&
+                            typeof candidate.workspaceVerifier.domain === 'string' &&
+                            candidate.workspaceVerifier.domain.startsWith('workspace:cashier:') &&
+                            typeof authClient.verifyOfflineVerifier === 'function'
+                        ) {
+                            const wsCheck = await authClient.verifyOfflineVerifier(
+                                password,
+                                candidate.workspaceVerifier,
+                                candidate.workspaceVerifier.domain
+                            );
+                            if (wsCheck.ok) {
+                                if (typeof authClient.deriveOfflineVerifier === 'function') {
+                                    const nowMs = Date.now();
+                                    const ttlMs = !API_URL
+                                        ? (365 * 24 * 60 * 60 * 1000)
+                                        : (authClient.OFFLINE_CASHIER_VERIFIER_TTL_MS || 7 * 24 * 60 * 60 * 1000);
+                                    const localDerived = await authClient.deriveOfflineVerifier(
+                                        password,
+                                        expectedDomain,
+                                        ttlMs,
+                                        nowMs
+                                    );
+                                    localDerived.storeId = candidate.id;
+                                    localDerived.username = username;
+                                    candidate.offlineVerifier = localDerived;
+                                    await this.saveStoreToDB(candidate);
+                                }
+                                check = { ok: true };
+                            } else {
+                                check = wsCheck;
+                            }
+                        }
+
                         if (!check.ok) {
+                            if (check.reason === 'MISSING') {
+                                return showLoginError('Perangkat belum terverifikasi online dengan keamanan terbaru. Hubungkan internet untuk login pertama kali.');
+                            }
                             if (check.reason === 'EXPIRED') {
                                 return showLoginError('Verifikasi kasir offline sudah kedaluwarsa (maks 7 hari). Hubungkan internet untuk login ulang.');
                             }
-                            if (check.reason === 'DOMAIN_MISMATCH' || check.reason === 'INVALID_FORMAT' || check.reason === 'MISSING') {
+                            if (check.reason === 'DOMAIN_MISMATCH' || check.reason === 'INVALID_FORMAT') {
                                 return showLoginError('Verifier offline tidak cocok dengan perangkat ini. Hubungkan internet untuk login ulang.');
                             }
                             await recordOfflineLockFailure(offlineScope);
@@ -7957,11 +7998,15 @@ exportDashboard(type) {
                     let passwordHash;
                     let passwordSalt;
                     let nextOfflineVerifier = existing?.offlineVerifier || null;
+                    let nextWorkspaceVerifier = existing?.workspaceVerifier || null;
                     if (password && typeof posLogic.hashBranchPassword === 'function') {
                         const hashed = await posLogic.hashBranchPassword(password);
                         passwordHash = hashed.hash;
                         passwordSalt = hashed.salt;
                         const isStandaloneMode = !API_URL;
+                        const ttlMs = isStandaloneMode
+                            ? (365 * 24 * 60 * 60 * 1000)
+                            : authClient.OFFLINE_CASHIER_VERIFIER_TTL_MS;
                         // Derive offlineVerifier untuk cabang aktif ATAU semua cabang lokal pada mode standalone tanpa GAS
                         if (
                             (isStandaloneMode || (this.state.isKasirAuthenticated && this.state.kasirSession?.storeId === storeId)) &&
@@ -7969,9 +8014,6 @@ exportDashboard(type) {
                             typeof authClient.buildCashierOfflineDomain === 'function'
                         ) {
                             const domain = authClient.buildCashierOfflineDomain(storeId, getDeviceId());
-                            const ttlMs = isStandaloneMode
-                                ? (365 * 24 * 60 * 60 * 1000)
-                                : authClient.OFFLINE_CASHIER_VERIFIER_TTL_MS;
                             nextOfflineVerifier = await authClient.deriveOfflineVerifier(
                                 password,
                                 domain,
@@ -7982,9 +8024,30 @@ exportDashboard(type) {
                         } else {
                             nextOfflineVerifier = null;
                         }
+                        // Derive portable workspaceVerifier terikat email Google Owner agar bisa dipakai login di perangkat baru setelah restore Drive
+                        if (
+                            isStandaloneMode &&
+                            typeof authClient.deriveOfflineVerifier === 'function' &&
+                            typeof authClient.buildWorkspaceCashierDomain === 'function'
+                        ) {
+                            const onbSetting = await db.get('settings', 'onboarding_setup_v1');
+                            const linkSetting = await db.get('settings', 'google_drive_link_v1');
+                            const ownerEmail =
+                                linkSetting?.value?.linkedEmail ||
+                                onbSetting?.value?.googleEmail ||
+                                null;
+                            const wsDomain = authClient.buildWorkspaceCashierDomain(storeId, ownerEmail);
+                            nextWorkspaceVerifier = await authClient.deriveOfflineVerifier(
+                                password,
+                                wsDomain,
+                                ttlMs
+                            );
+                            nextWorkspaceVerifier.storeId = storeId;
+                            nextWorkspaceVerifier.username = username;
+                        }
                     }
 
-                    // Record lokal di IndexedDB tidak menyimpan hash primer server (hanya offlineVerifier untuk cabang aktif)
+                    // Record lokal di IndexedDB tidak menyimpan hash primer server (hanya offlineVerifier & workspaceVerifier)
                     // Phase 2.7: branch_id bersifat permanen & immutable saat nama cabang diubah
                     const s = {
                         id: storeId,
@@ -7998,7 +8061,8 @@ exportDashboard(type) {
                         cashierName,
                         active: existing?.active !== false,
                         receiptConfig: existing?.receiptConfig ?? null,
-                        ...(nextOfflineVerifier ? { offlineVerifier: nextOfflineVerifier } : {})
+                        ...(nextOfflineVerifier ? { offlineVerifier: nextOfflineVerifier } : {}),
+                        ...(nextWorkspaceVerifier ? { workspaceVerifier: nextWorkspaceVerifier } : {})
                     };
 
                     // Payload sinkronisasi ke backend menyertakan passwordHash v3 PBKDF2 + passwordSalt (bukan plaintext)
@@ -8007,6 +8071,7 @@ exportDashboard(type) {
                         ...(passwordHash && passwordSalt ? { passwordHash, passwordSalt } : {})
                     };
                     delete storeSyncPayload.offlineVerifier;
+                    delete storeSyncPayload.workspaceVerifier;
 
                     if (isNew) {
                         this.state.stores.push(s);
@@ -8023,6 +8088,9 @@ exportDashboard(type) {
                         action: isNew ? 'create' : 'update',
                         data: storeSyncPayload
                     });
+                    if (this.isDeviceOnline() && !API_URL && typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                        googleDriveBridge.scheduleDriveSync();
+                    }
 
                     // Update active cashier session if this branch is currently active
                     if (this.state.isKasirAuthenticated && (this.state.kasirSession?.storeId === s.id || this.state.currentBranch === existing?.name)) {

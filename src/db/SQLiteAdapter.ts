@@ -252,6 +252,13 @@ export class SQLiteAdapter implements DatabaseAdapter {
       ) {
         await this.driver.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
       }
+      const storeCols = await this.driver.query<{ name?: string }>('PRAGMA table_info(stores)');
+      if (
+        storeCols.length > 0 &&
+        !storeCols.some((c) => String(c.name || '').toLowerCase() === 'workspace_verifier_json')
+      ) {
+        await this.driver.execute('ALTER TABLE stores ADD COLUMN workspace_verifier_json TEXT NULL');
+      }
     } catch {
       // Ignore if driver does not support PRAGMA table_info or column already exists
     }
@@ -320,6 +327,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
       passwordHash: r.password_hash == null ? undefined : String(r.password_hash),
       passwordSalt: r.password_salt == null ? undefined : String(r.password_salt),
       offlineVerifier: parseJsonSafe(r.offline_verifier_json, null),
+      workspaceVerifier: parseJsonSafe(r.workspace_verifier_json, null),
       terminalId: String(r.terminal_id ?? 'K01'),
       cashierName: String(r.cashier_name ?? 'Kasir'),
       receiptConfig: parseJsonSafe(r.receipt_config_json, null),
@@ -530,8 +538,8 @@ export class SQLiteAdapter implements DatabaseAdapter {
         await this.driver.run(
           `INSERT INTO stores (
             id, branch_id, name, address, tax, service, username, password_hash, password_salt,
-            offline_verifier_json, terminal_id, cashier_name, active, receipt_config_json, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            offline_verifier_json, workspace_verifier_json, terminal_id, cashier_name, active, receipt_config_json, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             branch_id = excluded.branch_id,
             name = excluded.name,
@@ -542,6 +550,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
             password_hash = excluded.password_hash,
             password_salt = excluded.password_salt,
             offline_verifier_json = excluded.offline_verifier_json,
+            workspace_verifier_json = excluded.workspace_verifier_json,
             terminal_id = excluded.terminal_id,
             cashier_name = excluded.cashier_name,
             active = excluded.active,
@@ -559,6 +568,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
             s.passwordHash ?? null,
             s.passwordSalt ?? null,
             s.offlineVerifier ? JSON.stringify(s.offlineVerifier) : null,
+            s.workspaceVerifier ? JSON.stringify(s.workspaceVerifier) : null,
             s.terminalId ?? 'K01',
             s.cashierName ?? 'Kasir',
             s.active === false ? 0 : 1,

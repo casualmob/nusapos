@@ -1139,6 +1139,7 @@ export async function restoreBackupPackage(
             passwordHash: localExisting.passwordHash,
             passwordSalt: localExisting.passwordSalt,
             offlineVerifier: localExisting.offlineVerifier,
+            workspaceVerifier: store.workspaceVerifier ?? localExisting.workspaceVerifier,
           }
         : { ...store, branch_id: bid };
       await db.put('stores', mergedStore);

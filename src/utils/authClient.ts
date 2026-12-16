@@ -262,6 +262,14 @@ export function buildWorkspaceAdminDomain(ownerEmail?: string | null): string {
   return `workspace:admin:${norm || 'default'}`;
 }
 
+export function buildWorkspaceCashierDomain(
+  storeId: string,
+  ownerEmail?: string | null
+): string {
+  const normEmail = String(ownerEmail || '').trim().toLowerCase();
+  return `workspace:cashier:${String(storeId || '').trim()}:${normEmail || 'default'}`;
+}
+
 export function isValidOfflineVerifierRecord(
   verifier: unknown
 ): verifier is OfflineVerifierRecord {

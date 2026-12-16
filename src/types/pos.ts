@@ -152,6 +152,7 @@ export interface StoreBranch {
   passwordHash?: string;
   passwordSalt?: string;
   offlineVerifier?: OfflineVerifierRecord | null;
+  workspaceVerifier?: OfflineVerifierRecord | null;
   terminalId?: string;
   cashierName?: string;
   receiptConfig?: Partial<ReceiptConfig> | null;

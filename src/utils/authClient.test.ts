@@ -4,6 +4,7 @@ import crypto from 'node:crypto';
 import {
   buildAdminOfflineDomain,
   buildCashierOfflineDomain,
+  buildWorkspaceCashierDomain,
   createSessionTokenStore,
   deriveOfflineVerifier,
   evaluateOfflineLock,
@@ -300,4 +301,27 @@ test('isAuthRejectionCode identifies server auth/RBAC error codes accurately', (
   }
   assert.equal(isAuthRejectionCode('INTERNAL_ERROR'), false);
   assert.equal(isAuthRejectionCode(undefined), false);
+});
+
+test('buildWorkspaceCashierDomain creates portable owner-bound branch verifier across devices', async () => {
+  const domain = buildWorkspaceCashierDomain('store_pusat', 'Owner@Example.com');
+  assert.equal(domain, 'workspace:cashier:store_pusat:owner@example.com');
+
+  const now = 1_700_000_000_000;
+  const wsVerifier = await deriveOfflineVerifier('Kasir#2026!', domain, 365 * 86400_000, now);
+  const okRes = await verifyOfflineVerifier('Kasir#2026!', wsVerifier, domain, now + 1000);
+  assert.equal(okRes.ok, true);
+
+  const wrongPass = await verifyOfflineVerifier('Salah123', wsVerifier, domain, now + 1000);
+  assert.equal(wrongPass.ok, false);
+  assert.equal(wrongPass.reason, 'INVALID_SECRET');
+
+  const wrongBranch = await verifyOfflineVerifier(
+    'Kasir#2026!',
+    wsVerifier,
+    buildWorkspaceCashierDomain('store_cabang_2', 'Owner@Example.com'),
+    now + 1000
+  );
+  assert.equal(wrongBranch.ok, false);
+  assert.equal(wrongBranch.reason, 'DOMAIN_MISMATCH');
 });

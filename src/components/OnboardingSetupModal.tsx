@@ -18,6 +18,7 @@ import {
   buildAdminOfflineDomain,
   buildCashierOfflineDomain,
   buildWorkspaceAdminDomain,
+  buildWorkspaceCashierDomain,
   deriveOfflineVerifier,
   getOrCreateDeviceId,
   WEAK_CREDENTIAL_SET,
@@ -529,10 +530,16 @@ export const OnboardingSetupModal: React.FC<OnboardingSetupModalProps> = ({
       const cleanUname = cashierUsername.trim().toLowerCase();
 
       const ownerEmailForDomain = driveEmail ?? googleProfile?.email ?? null;
-      const [cashierVerifier, adminVerifier, workspaceAdminVerifier] = await Promise.all([
+      const [cashierVerifier, workspaceCashierVerifier, adminVerifier, workspaceAdminVerifier] = await Promise.all([
         deriveOfflineVerifier(
           cashierPassword,
           buildCashierOfflineDomain(primaryBranchId, deviceId),
+          STANDALONE_VERIFIER_TTL_MS,
+          nowMs
+        ),
+        deriveOfflineVerifier(
+          cashierPassword,
+          buildWorkspaceCashierDomain(primaryBranchId, ownerEmailForDomain),
           STANDALONE_VERIFIER_TTL_MS,
           nowMs
         ),
@@ -552,6 +559,8 @@ export const OnboardingSetupModal: React.FC<OnboardingSetupModalProps> = ({
 
       cashierVerifier.storeId = primaryBranchId;
       cashierVerifier.username = cleanUname;
+      workspaceCashierVerifier.storeId = primaryBranchId;
+      workspaceCashierVerifier.username = cleanUname;
 
       const store: StoreBranch = {
         id: primaryBranchId,
@@ -566,6 +575,7 @@ export const OnboardingSetupModal: React.FC<OnboardingSetupModalProps> = ({
         active: true,
         receiptConfig: null,
         offlineVerifier: cashierVerifier,
+        workspaceVerifier: workspaceCashierVerifier,
         createdAt: nowMs,
         updatedAt: nowMs,
       };
