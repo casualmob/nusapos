@@ -36,6 +36,7 @@ export const NUSAPOS_SQLITE_DDL_STATEMENTS: readonly string[] = [
     barcode TEXT NOT NULL DEFAULT '',
     category TEXT NOT NULL DEFAULT 'Umum',
     price REAL NOT NULL DEFAULT 0,
+    cost_price REAL NOT NULL DEFAULT 0,
     stock INTEGER NULL,
     store_id TEXT NOT NULL DEFAULT 'all',
     branch_id TEXT NULL,

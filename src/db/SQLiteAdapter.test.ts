@@ -317,3 +317,56 @@ test('SQLITE-03: Non-destructive IndexedDB -> SQLite migration preserves all sto
   idb.close();
   sqlite.close();
 });
+
+test('SQLITE-06: Persists product costPrice across save/read and migrates legacy products table without cost_price', async () => {
+  const driver = new NodeSqliteTestDriver();
+  await driver.open();
+  // Simulate legacy v3 products table created before cost_price column existed
+  await driver.execute(`
+    CREATE TABLE products (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      barcode TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Umum',
+      price REAL NOT NULL DEFAULT 0,
+      stock INTEGER NULL,
+      store_id TEXT NOT NULL DEFAULT 'all',
+      branch_id TEXT NULL,
+      branch TEXT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )
+  `);
+
+  const sqlite = new SQLiteAdapter({ driver });
+  await sqlite.open();
+
+  await sqlite.put('stores', {
+    id: 'store_pusat',
+    branch_id: 'store_pusat',
+    name: 'Pusat',
+    address: 'Jl. Merdeka 1',
+    active: true,
+  });
+
+  const res = await sqlite.commitProductSaveAtomic({
+    opId: 'OP-COST-1',
+    action: 'create',
+    product: makeProduct({ id: 'PRD-COST-1', price: 25000, costPrice: 12500, stock: 10 }),
+    branchId: 'store_pusat',
+    branchName: 'Pusat',
+    branchKey: 'pusat',
+    cashier: 'Admin',
+    terminalId: 'K01',
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.product?.costPrice, 12500);
+
+  const loaded = await sqlite.get<StoredProduct>('products', 'PRD-COST-1');
+  assert.equal(loaded?.costPrice, 12500);
+
+  const projected = await sqlite.getAllProjectedProductsForBranch('store_pusat');
+  assert.equal(projected.find((p) => p.id === 'PRD-COST-1')?.costPrice, 12500);
+
+  sqlite.close();
+});

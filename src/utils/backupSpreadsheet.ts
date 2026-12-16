@@ -233,6 +233,57 @@ export function buildBackupSpreadsheetSheets(
     );
   });
 
+  const productCostById = new Map<string, number>();
+  const productCostByName = new Map<string, number>();
+  for (const p of payload.products || []) {
+    const extProd = p as typeof p & { costPrice?: number; buyPrice?: number };
+    const cost = Number(extProd.costPrice ?? extProd.buyPrice ?? 0);
+    if (cost > 0) {
+      if (p.id) productCostById.set(String(p.id), cost);
+      if (p.name) productCostByName.set(String(p.name).toLowerCase(), cost);
+    }
+  }
+
+  let totalNetRevenue = 0;
+  let totalEstimatedCost = 0;
+  for (const t of completedTrx) {
+    const total = Number(t.total || 0);
+    const txTax = Math.max(0, Number(t.tax || 0));
+    const txService = Math.max(0, Number(t.service || 0));
+    const txNetRevenue = Math.max(0, total - txTax - txService);
+    totalNetRevenue += txNetRevenue;
+
+    const txGrossItemsRev = (t.items || []).reduce(
+      (sum, it) => sum + Number(it.price || 0) * Number(it.qty || 0),
+      0
+    );
+
+    for (const it of t.items || []) {
+      const qty = Number(it.qty || 0);
+      const price = Number(it.price || 0);
+      const lineRev = price * qty;
+      const extIt = it as typeof it & { id?: string; costPrice?: number; buyPrice?: number };
+      const snapshotCost = Number(extIt.costPrice ?? extIt.buyPrice ?? 0);
+      const itemKey = String(it.productId || extIt.id || '');
+      const unitCost =
+        snapshotCost > 0
+          ? snapshotCost
+          : ((itemKey ? productCostById.get(itemKey) : undefined) ??
+            productCostByName.get(String(it.name || '').toLowerCase()) ??
+            0);
+
+      if (unitCost > 0) {
+        totalEstimatedCost += unitCost * qty;
+      } else {
+        const netLineRev =
+          txGrossItemsRev > 0 ? (lineRev / txGrossItemsRev) * txNetRevenue : lineRev;
+        totalEstimatedCost += Math.round(netLineRev * 0.65);
+      }
+    }
+  }
+  const estimatedProfit = Math.round(totalNetRevenue - totalEstimatedCost);
+  const profitMarginPct = totalNetRevenue > 0 ? Math.round((estimatedProfit / totalNetRevenue) * 100) : 0;
+
   const summaryRows: Array<Array<string | number>> = [
     ['Nama Cabang / Cakupan', pkg.scope === 'full_database' ? 'Semua Cabang (Full)' : pkg.branchName],
     ['ID Cabang', pkg.branchId],
@@ -245,6 +296,8 @@ export function buildBackupSpreadsheetSheets(
     ['Total Transaksi Selesai', completedTrx.length],
     ['Total Item Terjual', totalItemsSold],
     ['Total Omzet (Rp)', totalRevenue],
+    ['Estimasi Laba (Rp)', estimatedProfit],
+    ['Margin Laba (%)', profitMarginPct],
     ['---', '---'],
     ...Array.from(methodTotals.entries()).map(([m, amt]) => [`Pembayaran ${m} (Rp)`, amt]),
   ];

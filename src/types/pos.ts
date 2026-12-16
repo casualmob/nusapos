@@ -21,6 +21,8 @@ export interface Product {
   barcode: string;
   category: string;
   price: number;
+  costPrice?: number;
+  buyPrice?: number;
   stock: number | null; // null = unlimited
   storeId: string; // 'all' or branch store id
   version: number; // optimistic concurrency / sync revision
@@ -33,6 +35,8 @@ export interface CartItem {
   productId: string;
   name: string;
   price: number;
+  costPrice?: number;
+  buyPrice?: number;
   category: string;
   barcode: string;
   qty: number;

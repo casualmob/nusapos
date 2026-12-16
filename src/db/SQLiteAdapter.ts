@@ -244,6 +244,17 @@ export class SQLiteAdapter implements DatabaseAdapter {
     for (const stmt of NUSAPOS_SQLITE_DDL_STATEMENTS) {
       await this.driver.execute(stmt);
     }
+    try {
+      const productCols = await this.driver.query<{ name?: string }>('PRAGMA table_info(products)');
+      if (
+        productCols.length > 0 &&
+        !productCols.some((c) => String(c.name || '').toLowerCase() === 'cost_price')
+      ) {
+        await this.driver.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
+      }
+    } catch {
+      // Ignore if driver does not support PRAGMA table_info or column already exists
+    }
     await this.driver.run(
       `INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
       [SQLITE_TARGET_SCHEMA_VERSION, 'nusapos_phase3_google_drive_sqlite', new Date().toISOString()]
@@ -319,12 +330,15 @@ export class SQLiteAdapter implements DatabaseAdapter {
   }
 
   private rowToProduct(r: Record<string, unknown>): StoredProduct {
+    const rawCost = Number(r.cost_price ?? 0);
+    const costPrice = Number.isFinite(rawCost) && rawCost > 0 ? rawCost : 0;
     return {
       id: String(r.id),
       name: String(r.name),
       barcode: String(r.barcode ?? ''),
       category: String(r.category ?? 'Umum'),
       price: Number(r.price ?? 0),
+      costPrice,
       stock: normalizeStock(r.stock),
       storeId: String(r.store_id ?? 'all'),
       branch_id: r.branch_id == null ? undefined : String(r.branch_id),
@@ -556,16 +570,19 @@ export class SQLiteAdapter implements DatabaseAdapter {
         return s.id;
       }
       case 'products': {
-        const p = item as StoredProduct;
+        const p = item as StoredProduct & { costPrice?: number; buyPrice?: number };
+        const rawCost = Number(p.costPrice ?? p.buyPrice ?? 0);
+        const costPrice = Number.isFinite(rawCost) && rawCost > 0 ? rawCost : 0;
         await this.driver.run(
           `INSERT INTO products (
-            id, name, barcode, category, price, stock, store_id, branch_id, branch, version, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, name, barcode, category, price, cost_price, stock, store_id, branch_id, branch, version, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             barcode = excluded.barcode,
             category = excluded.category,
             price = excluded.price,
+            cost_price = excluded.cost_price,
             stock = excluded.stock,
             store_id = excluded.store_id,
             branch_id = excluded.branch_id,
@@ -578,6 +595,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
             String(p.barcode ?? ''),
             String(p.category ?? 'Umum'),
             Number(p.price ?? 0),
+            costPrice,
             normalizeStock(p.stock),
             String(p.storeId ?? 'all'),
             p.branch_id ?? null,

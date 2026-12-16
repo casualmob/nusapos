@@ -321,3 +321,18 @@ test('XLSX-04: Filters spreadsheet rows by YYYY-MM monthKey and isolates multi-b
   );
 });
 
+test('XLSX-05: Ringkasan profit and Produk_Stok Harga Modal honor product costPrice instead of locking to 35%', () => {
+  const pkg = createSampleBackupPackage();
+  pkg.payload.products[0].costPrice = 9000; // price = 18000, qty = 2 -> profit = 18000 (50%)
+
+  const sheets = buildBackupSpreadsheetSheets(pkg, { monthKey: '2026-12' });
+  const summarySheet = sheets.find((s) => s.name === 'Ringkasan')!;
+  const profitRow = summarySheet.rows.find((r) => r[0] === 'Estimasi Laba (Rp)');
+  const marginRow = summarySheet.rows.find((r) => r[0] === 'Margin Laba (%)');
+  assert.equal(profitRow?.[1], 18000);
+  assert.equal(marginRow?.[1], 50);
+
+  const prodSheet = sheets.find((s) => s.name === 'Produk_Stok')!;
+  assert.equal(prodSheet.rows[0][5], 9000);
+});
+
