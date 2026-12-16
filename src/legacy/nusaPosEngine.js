@@ -1621,8 +1621,12 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
                     if (!this.isDeviceOnline() || this.state.isUploading || this._isDriveSyncing) return;
                     if (API_URL && this.state.isInitialSyncComplete) {
                         this.performIncrementalSync(true);
-                    } else if (!API_URL && this.hasUnsyncedDriveData() && Date.now() >= (this._nextAutoSyncAt || 0)) {
-                        void this.uploadPendingData({ silent: true });
+                    } else if (!API_URL) {
+                        if (this.hasUnsyncedDriveData() && Date.now() >= (this._nextAutoSyncAt || 0)) {
+                            void this.uploadPendingData({ silent: true });
+                        } else if (!this.hasUnsyncedDriveData()) {
+                            void this.pullLatestBranchStockFromDrive({ reloadUi: true, timeoutMs: 8000 });
+                        }
                     }
                 }, 20000);
 
@@ -1634,8 +1638,12 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
                             this._lastFocusSyncAt = now;
                             if (API_URL && this.state.isInitialSyncComplete) {
                                 this.performIncrementalSync(true);
-                            } else if (!API_URL && this.hasUnsyncedDriveData()) {
-                                void this.uploadPendingData({ silent: true });
+                            } else if (!API_URL) {
+                                if (this.hasUnsyncedDriveData()) {
+                                    void this.uploadPendingData({ silent: true });
+                                } else {
+                                    void this.pullLatestBranchStockFromDrive({ reloadUi: true, timeoutMs: 8000 });
+                                }
                             }
                         }
                     }
@@ -2568,6 +2576,50 @@ async uploadPendingData(options = {}) {
                 const online = typeof navigator !== 'undefined' ? navigator.onLine !== false : true;
                 this.isOnline = online;
                 return online;
+            },
+
+            async pullLatestBranchStockFromDrive({ reloadUi = true, timeoutMs = 4500 } = {}) {
+                if (API_URL || !this.isDeviceOnline() || this._isDrivePulling || this._isDriveSyncing) {
+                    return { ok: false, merged: false };
+                }
+                if (typeof googleDriveBridge.pullLatestForBranch !== 'function') {
+                    return { ok: false, merged: false };
+                }
+                const branchId = this.getActiveBranchId();
+                if (!branchId) {
+                    return { ok: false, merged: false };
+                }
+                this._isDrivePulling = true;
+                try {
+                    const pullPromise = googleDriveBridge.pullLatestForBranch({
+                        branchId,
+                        role: this.state.currentMode === 'admin' ? 'admin' : 'cashier'
+                    });
+                    const res = await Promise.race([
+                        pullPromise,
+                        new Promise((resolve) => setTimeout(() => resolve({ ok: false, merged: false, skippedReason: 'TIMEOUT' }), timeoutMs))
+                    ]);
+                    if (res?.ok && res?.merged && (res.mergedInventory > 0 || res.mergedTransactions > 0)) {
+                        const [allProducts, allBranchInventory, allTransactions] = await Promise.all([
+                            db.getAll('products'),
+                            db.getAll('branch_inventory'),
+                            db.getAll('transactions')
+                        ]);
+                        this.state.products = this.applyBranchInventoryOverlay(allProducts, allBranchInventory, branchId);
+                        this.state.transactions = allTransactions;
+                        if (reloadUi) {
+                            this.filterProducts();
+                            if (this.state.currentMode === 'admin' && this.state.adminTab === 'products') {
+                                this.renderProductsAdmin();
+                            }
+                        }
+                    }
+                    return res;
+                } catch {
+                    return { ok: false, merged: false };
+                } finally {
+                    this._isDrivePulling = false;
+                }
             },
 
             hasUnsyncedDriveData() {
@@ -4272,6 +4324,11 @@ async addToCart(productId) {
                             synced: false 
                         };
 
+                        // Pre-checkout pull in standalone Drive mode so stock sold out on another device blocks overselling
+                        if (!API_URL && this.isDeviceOnline() && typeof this.pullLatestBranchStockFromDrive === 'function') {
+                            await this.pullLatestBranchStockFromDrive({ reloadUi: true, timeoutMs: 4000 });
+                        }
+
                         // Satu transaksi IndexedDB atomik: transactions + branch_inventory + products + stock_ledger + pending_uploads + sync_state + cart
                         const checkoutRes = await db.commitCheckoutAtomic({
                             opId,
@@ -4293,6 +4350,7 @@ async addToCart(productId) {
 
                         if (!checkoutRes.ok && checkoutRes.conflicts && checkoutRes.conflicts.length > 0) {
                             const first = checkoutRes.conflicts[0];
+                            this.filterProducts();
                             this.showToast(`Stok tidak cukup: ${first.productName} (sisa ${first.availableStock})`, 'error');
                             return;
                         }
