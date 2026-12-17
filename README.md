@@ -10,7 +10,7 @@ Dirancang untuk **UMKM, warung, kafe, dan toko ritel** (1–5 cabang), sekaligus
 
 - **Android APK (v2.9.0):** [Download NUSAPOS.apk](https://github.com/casualmob/nusapos/releases/latest/download/NUSAPOS.apk)
 - **Halaman Resmi & Kebijakan Privasi:** [https://casualmob.github.io/](https://casualmob.github.io/)
-- **Web resmi NUSSAPOS:** [Website resmi](https://nusaofficial.pages.dev/)
+- **Web resmi NUSSAPOS:** [NUSAPOS Official Page](https://nusaofficial.pages.dev/)
 
 ### Cara Instalasi & Mulai Pakai (3 Langkah)
 1. Unduh file **`NUSAPOS.apk`** dari halaman **Releases**, lalu pasang di HP/tablet Android *(izinkan opsi "Instal dari sumber tidak dikenal" jika diminta)*.
