@@ -124,6 +124,7 @@ export async function verifyGoogleDriveAccess(
 }
 
 const cachedFolderIds = new Map<string, string>();
+const cachedLiveFileIds = new Map<string, string>();
 
 /**
  * Ensures the app-owned `NUSAPOS_Backups` folder exists in the user's Google Drive (scope `drive.file`).
@@ -261,29 +262,38 @@ export async function uploadBackupPackageToDrive(
   const boundary = `nusapos_boundary_${Date.now().toString(36)}`;
   const normalizedDeviceId = String(pkg.deviceId || '').trim();
 
+  const useLiveCache = !options?.fetchImpl;
+  const liveCacheKey = `${parentFolderId}:${pkg.scope}:${pkg.branchId}:${normalizedDeviceId || 'default'}`;
   let existingLiveId: string | null = null;
   if (isLiveUpsert) {
-    const safeBid = escapeDriveQueryValue(pkg.branchId);
-    const safeScope = escapeDriveQueryValue(pkg.scope);
-    const qParts = [
-      'trashed=false',
-      `appProperties has { key='nusaposBackup' and value='true' }`,
-      `appProperties has { key='nusaposLiveBackup' and value='true' }`,
-      `appProperties has { key='branchId' and value='${safeBid}' }`,
-      `appProperties has { key='scope' and value='${safeScope}' }`,
-    ];
-    if (pkg.scope === 'branch' && normalizedDeviceId && normalizedDeviceId !== 'unknown') {
-      qParts.push(`appProperties has { key='deviceId' and value='${escapeDriveQueryValue(normalizedDeviceId)}' }`);
+    if (useLiveCache && cachedLiveFileIds.has(liveCacheKey)) {
+      existingLiveId = cachedLiveFileIds.get(liveCacheKey)!;
+    } else {
+      const safeBid = escapeDriveQueryValue(pkg.branchId);
+      const safeScope = escapeDriveQueryValue(pkg.scope);
+      const qParts = [
+        'trashed=false',
+        `appProperties has { key='nusaposBackup' and value='true' }`,
+        `appProperties has { key='nusaposLiveBackup' and value='true' }`,
+        `appProperties has { key='branchId' and value='${safeBid}' }`,
+        `appProperties has { key='scope' and value='${safeScope}' }`,
+      ];
+      if (pkg.scope === 'branch' && normalizedDeviceId && normalizedDeviceId !== 'unknown') {
+        qParts.push(`appProperties has { key='deviceId' and value='${escapeDriveQueryValue(normalizedDeviceId)}' }`);
+      }
+      const q = qParts.join(' and ');
+      const searchRes = await driveFetch(
+        `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime%20desc&fields=files(id,name)&pageSize=5`,
+        accessToken,
+        { method: 'GET' },
+        options
+      );
+      const found = ((await searchRes.json()) as { files?: Array<{ id: string }> }).files ?? [];
+      existingLiveId = found[0]?.id ?? null;
+      if (useLiveCache && existingLiveId) {
+        cachedLiveFileIds.set(liveCacheKey, existingLiveId);
+      }
     }
-    const q = qParts.join(' and ');
-    const searchRes = await driveFetch(
-      `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&orderBy=modifiedTime%20desc&fields=files(id,name)&pageSize=5`,
-      accessToken,
-      { method: 'GET' },
-      options
-    );
-    const found = ((await searchRes.json()) as { files?: Array<{ id: string }> }).files ?? [];
-    existingLiveId = found[0]?.id ?? null;
   }
 
   const metadata: Record<string, unknown> = {
@@ -338,8 +348,12 @@ export async function uploadBackupPackageToDrive(
   );
 
   const file = (await res.json()) as Record<string, unknown>;
+  const resolvedFileId = String(file.id);
+  if (isLiveUpsert && useLiveCache && resolvedFileId) {
+    cachedLiveFileIds.set(liveCacheKey, resolvedFileId);
+  }
   return {
-    id: String(file.id),
+    id: resolvedFileId,
     name: String(file.name ?? fileName),
     createdTime: String(file.createdTime ?? pkg.createdAt),
     modifiedTime: String(file.modifiedTime ?? pkg.createdAt),

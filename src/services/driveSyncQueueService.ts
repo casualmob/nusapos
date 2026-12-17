@@ -719,6 +719,7 @@ export async function syncBranchNowToGoogleDrive(
     allowInteractiveAuth?: boolean;
     includeSpreadsheetAndBackup?: boolean;
     skipSpreadsheet?: boolean;
+    fast?: boolean;
     mergeRemoteBeforeUpload?: boolean;
     chunkSize?: number;
     paceDelayMs?: number;
@@ -819,18 +820,28 @@ export async function syncBranchNowToGoogleDrive(
       }
 
       // 2. Push local unsynced batches + branch telemetry snapshot
-      //    (defer marking synced / draining pending_uploads until Step 3 succeeds!)
-      const pacedRes = await runPacedDriveSyncQueue(db, token, {
-        branchId: options.branchId,
-        deviceId: options.deviceId,
-        chunkSize: options.chunkSize ?? 5,
-        paceDelayMs: options.paceDelayMs ?? 350,
-        settleDelayMs: options.settleDelayMs ?? 250,
-        isOnline: options.isOnline,
-        deferPendingDrain: shouldUploadFullBackupAndSheet,
-        onProgress: options.onProgress,
-        driveOptions: options.driveOptions,
-      });
+      //    (In fast Admin stock-push mode, skip redundant branch_sync telemetry upload to prioritize instant branch live JSON fan-out)
+      const skipTelemetryUpload = Boolean(options.fast && options.role === 'admin' && shouldUploadFullBackupAndSheet);
+      const pacedRes: PacedSyncResult = skipTelemetryUpload
+        ? {
+            ok: true,
+            batchesProcessed: 0,
+            itemsMarkedSynced: 0,
+            syncedTransactionIds: [],
+            syncedLedgerIds: [],
+            snapshotUploaded: false,
+          }
+        : await runPacedDriveSyncQueue(db, token, {
+            branchId: options.branchId,
+            deviceId: options.deviceId,
+            chunkSize: options.chunkSize ?? 5,
+            paceDelayMs: options.paceDelayMs ?? 350,
+            settleDelayMs: options.settleDelayMs ?? 250,
+            isOnline: options.isOnline,
+            deferPendingDrain: shouldUploadFullBackupAndSheet,
+            onProgress: options.onProgress,
+            driveOptions: options.driveOptions,
+          });
 
       if (!pacedRes.ok) {
         if (pacedRes.errorCode === 'AUTH_EXPIRED' || pacedRes.errorCode === 'AUTH_REVOKED') {

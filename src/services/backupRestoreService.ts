@@ -831,82 +831,84 @@ export async function performBackupToGoogleDrive(
     Array.isArray(pkg.payload.stores) &&
     pkg.payload.stores.length > 0
   ) {
-    for (const st of pkg.payload.stores) {
-      const bid = getStoreBranchId(st);
-      const branchInv = (pkg.payload.branch_inventory || []).filter((i) => i.branch_id === bid);
-      const branchInvIds = new Set(branchInv.map((i) => i.product_id));
-      const branchProducts = (pkg.payload.products || []).filter(
-        (p) => !p.storeId || p.storeId === 'all' || p.storeId === bid || p.branch_id === bid || branchInvIds.has(p.id)
-      );
-      const branchTxs = (pkg.payload.transactions || []).filter((t) => (t.branch_id || t.storeId) === bid);
-      const branchLedger = (pkg.payload.stock_ledger || []).filter((l) => (l.branch_id || l.storeId) === bid);
-      const branchCustomers = (pkg.payload.customers || []).filter(
-        (c) => !c.branch_id || c.branch_id === bid || c.storeId === bid
-      );
-      const branchVouchers = (pkg.payload.vouchers || []).filter(
-        (v) => !v.branch_id || v.branch_id === bid || v.storeId === bid
-      );
-      const branchBills = (pkg.payload.bills || []).filter((b) => (b.branch_id || b.storeId) === bid);
-      const branchShifts = (pkg.payload.shift || []).filter((sh) => (sh.branch_id || sh.storeId) === bid);
-
-      const branchPayload: BackupDatabasePayload = {
-        stores: [st],
-        products: branchProducts,
-        branch_inventory: branchInv,
-        transactions: branchTxs,
-        stock_ledger: branchLedger,
-        customers: branchCustomers,
-        vouchers: branchVouchers,
-        bills: branchBills,
-        shift: branchShifts,
-        pending_uploads: [],
-        settings: pkg.payload.settings,
-        sync_state: pkg.payload.sync_state,
-        cart: [],
-      };
-      const branchChecksum = await computeBackupPayloadChecksum(branchPayload);
-      const branchPkg: NusaPosBackupPackage = {
-        ...pkg,
-        branchId: bid,
-        branchName: st.name || bid,
-        deviceId: 'admin_push',
-        scope: 'branch',
-        checksumSha256: branchChecksum,
-        recordCounts: countPayloadRecords(branchPayload),
-        payload: branchPayload,
-      };
-      try {
-        const bFolderId = await ensureBranchBackupFolder(
-          accessToken,
-          rootFolderId,
-          bid,
-          options.driveOptions
+    await Promise.all(
+      pkg.payload.stores.map(async (st) => {
+        const bid = getStoreBranchId(st);
+        const branchInv = (pkg.payload.branch_inventory || []).filter((i) => i.branch_id === bid);
+        const branchInvIds = new Set(branchInv.map((i) => i.product_id));
+        const branchProducts = (pkg.payload.products || []).filter(
+          (p) => !p.storeId || p.storeId === 'all' || p.storeId === bid || p.branch_id === bid || branchInvIds.has(p.id)
         );
-        if (shouldUpsertLive) {
-          await uploadBackupPackageToDrive(
+        const branchTxs = (pkg.payload.transactions || []).filter((t) => (t.branch_id || t.storeId) === bid);
+        const branchLedger = (pkg.payload.stock_ledger || []).filter((l) => (l.branch_id || l.storeId) === bid);
+        const branchCustomers = (pkg.payload.customers || []).filter(
+          (c) => !c.branch_id || c.branch_id === bid || c.storeId === bid
+        );
+        const branchVouchers = (pkg.payload.vouchers || []).filter(
+          (v) => !v.branch_id || v.branch_id === bid || v.storeId === bid
+        );
+        const branchBills = (pkg.payload.bills || []).filter((b) => (b.branch_id || b.storeId) === bid);
+        const branchShifts = (pkg.payload.shift || []).filter((sh) => (sh.branch_id || sh.storeId) === bid);
+
+        const branchPayload: BackupDatabasePayload = {
+          stores: [st],
+          products: branchProducts,
+          branch_inventory: branchInv,
+          transactions: branchTxs,
+          stock_ledger: branchLedger,
+          customers: branchCustomers,
+          vouchers: branchVouchers,
+          bills: branchBills,
+          shift: branchShifts,
+          pending_uploads: [],
+          settings: pkg.payload.settings,
+          sync_state: pkg.payload.sync_state,
+          cart: [],
+        };
+        const branchChecksum = await computeBackupPayloadChecksum(branchPayload);
+        const branchPkg: NusaPosBackupPackage = {
+          ...pkg,
+          branchId: bid,
+          branchName: st.name || bid,
+          deviceId: 'admin_push',
+          scope: 'branch',
+          checksumSha256: branchChecksum,
+          recordCounts: countPayloadRecords(branchPayload),
+          payload: branchPayload,
+        };
+        try {
+          const bFolderId = await ensureBranchBackupFolder(
             accessToken,
-            bFolderId,
-            branchPkg,
-            {
-              ...options.driveOptions,
-              upsertLive: true,
-            }
-          );
-        }
-        if (!options.skipSpreadsheet) {
-          await uploadBackupSpreadsheetToDrive(
-            accessToken,
-            bFolderId,
-            branchPkg,
+            rootFolderId,
+            bid,
             options.driveOptions
           );
+          if (shouldUpsertLive) {
+            await uploadBackupPackageToDrive(
+              accessToken,
+              bFolderId,
+              branchPkg,
+              {
+                ...options.driveOptions,
+                upsertLive: true,
+              }
+            );
+          }
+          if (!options.skipSpreadsheet) {
+            await uploadBackupSpreadsheetToDrive(
+              accessToken,
+              bFolderId,
+              branchPkg,
+              options.driveOptions
+            );
+          }
+        } catch (err) {
+          if (err instanceof DriveApiError && (err.code === 'AUTH_EXPIRED' || err.code === 'AUTH_REVOKED')) {
+            throw err;
+          }
         }
-      } catch (err) {
-        if (err instanceof DriveApiError && (err.code === 'AUTH_EXPIRED' || err.code === 'AUTH_REVOKED')) {
-          throw err;
-        }
-      }
-    }
+      })
+    );
   }
 
   const entry: BackupHistoryEntry = {

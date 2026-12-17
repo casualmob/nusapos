@@ -206,6 +206,7 @@ export default function App() {
         allowInteractiveAuth: Boolean(opts?.allowInteractiveAuth),
         includeSpreadsheetAndBackup: true,
         skipSpreadsheet: Boolean(opts?.skipSpreadsheet),
+        fast: Boolean(opts?.fast),
         chunkSize: opts?.fast ? 20 : 5,
         paceDelayMs: opts?.fast ? 0 : (opts?.silent ? 500 : 150),
         settleDelayMs: opts?.fast ? 0 : (opts?.silent ? 400 : 100),
@@ -231,10 +232,17 @@ export default function App() {
         setDriveInitialTab(ctx.initialTab ?? 'backup');
         setDriveModalOpen(true);
       },
-      syncNow: async (opts?: { silent?: boolean; allowInteractiveAuth?: boolean }) => {
+      syncNow: async (opts?: {
+        silent?: boolean;
+        allowInteractiveAuth?: boolean;
+        skipSpreadsheet?: boolean;
+        fast?: boolean;
+      }) => {
         return triggerPacedDriveSync({
           silent: opts?.silent ?? false,
           allowInteractiveAuth: Boolean(opts?.allowInteractiveAuth),
+          skipSpreadsheet: Boolean(opts?.skipSpreadsheet),
+          fast: Boolean(opts?.fast),
         });
       },
       pullLatestForBranch: async (opts: {

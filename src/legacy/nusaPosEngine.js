@@ -3570,7 +3570,9 @@ async uploadPendingData(options = {}) {
                 try {
                     const res = await googleDriveBridge.syncNow({
                         silent,
-                        allowInteractiveAuth: !silent
+                        allowInteractiveAuth: !silent,
+                        skipSpreadsheet: silent && !options?.includeSpreadsheet,
+                        fast: silent && !options?.includeSpreadsheet
                     });
                     if (res && res.ok) {
                         await this.onDriveSyncCompleted(res);
@@ -6676,6 +6678,16 @@ exportDashboard(type) {
                                         googleDriveBridge.scheduleDriveSync();
                                     }
                                 }
+                                if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                                    googleDriveBridge.broadcastLanUpdate({
+                                        opId: this.generateId('OP-IMP-LAN'),
+                                        branchId: activeBranchId,
+                                        scope: 'all',
+                                        kind: 'product',
+                                        products: importRes.importedProducts,
+                                        branchInventory: importRes.createdInventory,
+                                    });
+                                }
                             }
                         } else {
                             for (const newProd of parsed.imported) {
@@ -7274,6 +7286,16 @@ exportDashboard(type) {
                                     } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
                                         googleDriveBridge.scheduleDriveSync();
                                     }
+                                }
+                                if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                                    googleDriveBridge.broadcastLanUpdate({
+                                        opId: this.generateId('OP-IMP-LAN'),
+                                        branchId: activeBranchId,
+                                        scope: 'all',
+                                        kind: 'product',
+                                        products: importRes.importedProducts,
+                                        branchInventory: importRes.createdInventory,
+                                    });
                                 }
                             }
                         } else {
