@@ -2298,3 +2298,149 @@ test('GDRV-32: Payment modal prevents accidental Tunai -> QRIS switch and auto-r
   assert.match(markupSrc, /id="btn-confirm-mobile-pay-method"/);
 });
 
+test('GDRV-33: Admin full_database backup fans out isolated branch live JSONs so Cashiers pull Admin updates without accessing full_database', async () => {
+  const adminDb = new SQLiteAdapter({ driver: new InMemorySqliteDriver() });
+  const cashierDb = new SQLiteAdapter({ driver: new InMemorySqliteDriver() });
+  await adminDb.open();
+  await cashierDb.open();
+
+  await adminDb.put('stores', {
+    id: 'store_pusat',
+    branch_id: 'store_pusat',
+    name: 'Pusat',
+    address: '',
+    active: true,
+  });
+  await adminDb.put('stores', {
+    id: 'store_cabang_2',
+    branch_id: 'store_cabang_2',
+    name: 'Cabang 2',
+    address: '',
+    active: true,
+  });
+  await adminDb.put('products', {
+    id: 'PRD-ADM-1',
+    name: 'Kopi Admin Baru',
+    barcode: '899111',
+    category: 'Minuman',
+    price: 24000,
+    costPrice: 11000,
+    stock: 0,
+    storeId: 'all',
+    version: 2,
+    updatedAt: 5000,
+  });
+  await adminDb.setBranchStock('store_pusat', 'PRD-ADM-1', 15, { nowMs: 5000 });
+  await adminDb.setBranchStock('store_cabang_2', 'PRD-ADM-1', 40, { nowMs: 5000 });
+
+  // Cashier starts with stale product & stock in store_cabang_2
+  await cashierDb.put('stores', {
+    id: 'store_cabang_2',
+    branch_id: 'store_cabang_2',
+    name: 'Cabang 2',
+    address: '',
+    active: true,
+  });
+  await cashierDb.put('products', {
+    id: 'PRD-ADM-1',
+    name: 'Kopi Lama',
+    barcode: '899111',
+    category: 'Minuman',
+    price: 18000,
+    costPrice: 9000,
+    stock: 0,
+    storeId: 'all',
+    version: 1,
+    updatedAt: 1000,
+  });
+  await cashierDb.setBranchStock('store_cabang_2', 'PRD-ADM-1', 5, { nowMs: 1000 });
+
+  const uploadedByName = new Map<string, { id: string; appProperties: Record<string, string>; body: string }>();
+  let fileSeq = 1;
+  const stubFetch: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (url.includes('/files?q=') && method === 'GET') {
+      const files = Array.from(uploadedByName.entries()).map(([name, entry]) => ({
+        id: entry.id,
+        name,
+        mimeType: name.endsWith('.json') ? 'application/json' : 'application/vnd.google-apps.spreadsheet',
+        createdTime: '2026-12-17T06:00:00Z',
+        modifiedTime: '2026-12-17T06:05:00Z',
+        size: entry.body.length,
+        appProperties: entry.appProperties,
+      }));
+      return new Response(JSON.stringify({ files }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/files/') && url.includes('alt=media') && method === 'GET') {
+      const fileId = decodeURIComponent(url.split('/files/')[1].split('?')[0]);
+      const match = Array.from(uploadedByName.values()).find((e) => e.id === fileId);
+      if (!match) return new Response('Not found', { status: 404 });
+      return new Response(match.body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.includes('/upload/drive/v3/files') && (method === 'POST' || method === 'PATCH')) {
+      const rawBody = typeof init?.body === 'string' ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
+      const parts = rawBody.split(/\r\n--[^\r\n]+\r\n|\r\n--[^\r\n]+--/);
+      const metaPart = parts.find((p) => p.includes('application/json'));
+      const metaJson = metaPart ? JSON.parse(metaPart.split('\r\n\r\n')[1]) : {};
+      const payloadPart = parts[2] || '';
+      const payloadBody = payloadPart.includes('\r\n\r\n') ? payloadPart.split('\r\n\r\n')[1] : '';
+      const name = String(metaJson.name || `file_${fileSeq}`);
+      const id = `drv_${fileSeq++}`;
+      if (name.endsWith('.json')) {
+        uploadedByName.set(name, {
+          id,
+          appProperties: metaJson.appProperties || {},
+          body: payloadBody,
+        });
+      }
+      return new Response(JSON.stringify({ id, name }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (url.endsWith('/drive/v3/files') && method === 'POST') {
+      const meta = JSON.parse(String(init?.body || '{}'));
+      return new Response(JSON.stringify({ id: `fld_${fileSeq++}`, name: meta.name }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+
+  await performBackupToGoogleDrive(adminDb, 'tok-admin', {
+    branchId: 'store_pusat',
+    scope: 'full_database',
+    reason: 'auto_sync',
+    createdByRole: 'admin',
+    upsertLive: true,
+    skipSpreadsheet: true,
+    driveOptions: { fetchImpl: stubFetch },
+  });
+
+  // Verify branch-scoped live JSONs were pushed for BOTH store_pusat and store_cabang_2
+  const pushedBranchIds = Array.from(uploadedByName.values())
+    .filter((e) => e.appProperties.scope === 'branch' && e.appProperties.deviceId === 'admin_push')
+    .map((e) => e.appProperties.branchId);
+  assert.ok(pushedBranchIds.includes('store_pusat'));
+  assert.ok(pushedBranchIds.includes('store_cabang_2'));
+
+  // Cashier in store_cabang_2 pulls updates with role='cashier' (RBAC denies full_database, reads branch JSON)
+  const pullRes = await pullBranchUpdatesFromGoogleDrive(cashierDb, {
+    branchId: 'store_cabang_2',
+    role: 'cashier',
+    accessToken: 'tok-cashier',
+    isOnline: true,
+    driveOptions: { fetchImpl: stubFetch },
+  });
+  assert.equal(pullRes.ok, true);
+  assert.equal(pullRes.merged, true);
+
+  const updatedProducts = await cashierDb.getProductsForBranch('store_cabang_2');
+  const updatedProd = updatedProducts.find((p) => p.id === 'PRD-ADM-1');
+  assert.equal(updatedProd?.name, 'Kopi Admin Baru');
+  assert.equal(updatedProd?.price, 24000);
+  assert.equal(updatedProd?.stock, 40);
+
+  adminDb.close();
+  cashierDb.close();
+});
+

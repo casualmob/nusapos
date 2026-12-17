@@ -2599,19 +2599,15 @@ async uploadPendingData(options = {}) {
                         pullPromise,
                         new Promise((resolve) => setTimeout(() => resolve({ ok: false, merged: false, skippedReason: 'TIMEOUT' }), timeoutMs))
                     ]);
-                    if (res?.ok && res?.merged && (res.mergedInventory > 0 || res.mergedTransactions > 0)) {
-                        const [allProducts, allBranchInventory, allTransactions] = await Promise.all([
-                            db.getAll('products'),
-                            db.getAll('branch_inventory'),
-                            db.getAll('transactions')
-                        ]);
-                        this.state.products = this.applyBranchInventoryOverlay(allProducts, allBranchInventory, branchId);
-                        this.state.transactions = allTransactions;
-                        if (reloadUi) {
-                            this.filterProducts();
-                            if (this.state.currentMode === 'admin' && this.state.adminTab === 'products') {
-                                this.renderProductsAdmin();
-                            }
+                    if (res?.ok && res?.merged) {
+                        await this.onDriveSyncCompleted({
+                            ok: true,
+                            mergedRemote: true,
+                            pulledTransactions: Number(res.mergedTransactions || 0),
+                            pulledInventory: Number(res.mergedInventory || 0),
+                        });
+                        if (reloadUi && this.state.currentMode === 'admin' && this.state.adminTab === 'products') {
+                            this.renderProductsAdmin();
                         }
                     }
                     return res;
@@ -4379,7 +4375,7 @@ async addToCart(productId) {
                         this.state.pendingUploads = await db.getAll('pending_uploads');
                         this.updatePendingCount();
 
-                        if (this.isOnline) {
+                        if (this.isDeviceOnline()) {
                             if (API_URL) {
                                 this.uploadPendingData();
                             } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
@@ -6554,7 +6550,7 @@ exportDashboard(type) {
                                 this.state.pendingUploads = await db.getAll('pending_uploads');
                                 this.updatePendingCount();
                                 importedCount = importRes.importedProducts.length;
-                                if (this.isOnline) {
+                                if (this.isDeviceOnline()) {
                                     if (API_URL) {
                                         this.uploadPendingData();
                                     } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
@@ -10248,7 +10244,7 @@ showToast(message, type = 'info') {
                     this.state.processedOpIds = mutRes.processedOpIds || this.state.processedOpIds;
                     this.state.pendingUploads = await db.getAll('pending_uploads');
                     this.updatePendingCount();
-                    if (this.isOnline) {
+                    if (this.isDeviceOnline()) {
                         if (API_URL) {
                             this.uploadPendingData();
                         } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {

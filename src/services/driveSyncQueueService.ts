@@ -695,6 +695,10 @@ export async function runPacedDriveSyncQueue(
 }
 
 let activeUnifiedSyncPromise: Promise<PacedSyncResult> | null = null;
+let pendingUnifiedSyncRequest: {
+  db: DatabaseAdapter;
+  options: Parameters<typeof syncBranchNowToGoogleDrive>[1];
+} | null = null;
 
 /**
  * Unified live Google Drive sync orchestrator:
@@ -737,7 +741,15 @@ export async function syncBranchNowToGoogleDrive(
   }
 
   if (activeUnifiedSyncPromise) {
-    return activeUnifiedSyncPromise;
+    pendingUnifiedSyncRequest = { db, options };
+    return activeUnifiedSyncPromise.then(async (prevResult) => {
+      const queued = pendingUnifiedSyncRequest;
+      if (queued && !activeUnifiedSyncPromise) {
+        pendingUnifiedSyncRequest = null;
+        return syncBranchNowToGoogleDrive(queued.db, queued.options);
+      }
+      return prevResult;
+    });
   }
 
   activeUnifiedSyncPromise = (async (): Promise<PacedSyncResult> => {
