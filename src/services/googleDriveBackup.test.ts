@@ -43,6 +43,7 @@ import {
   type PacedSyncProgress,
 } from './driveSyncQueueService';
 import type { GoogleIdentityProfile, NusaPosBackupPackage } from '../types/googleDrive';
+import { applyIncomingLanSyncPacket } from './lanSyncService';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -2442,5 +2443,122 @@ test('GDRV-33: Admin full_database backup fans out isolated branch live JSONs so
 
   adminDb.close();
   cashierDb.close();
+});
+
+test('GDRV-34: LAN Wi-Fi sync packet applies Kasir A stock deduction to Kasir B immediately, deduplicates opId, and isolates other branches', async () => {
+  const kasirB = new SQLiteAdapter({ driver: new InMemorySqliteDriver() });
+  await kasirB.open();
+
+  await kasirB.put('stores', {
+    id: 'store_pusat',
+    branch_id: 'store_pusat',
+    name: 'Pusat',
+    address: '',
+    active: true,
+  });
+  await kasirB.put('products', {
+    id: 'PRD-LAN-1',
+    name: 'Nasi Goreng',
+    barcode: '899001',
+    category: 'Makanan',
+    price: 25000,
+    stock: 0,
+    storeId: 'all',
+    version: 1,
+    updatedAt: 1000,
+  });
+  await kasirB.setBranchStock('store_pusat', 'PRD-LAN-1', 10, { nowMs: 1000 });
+
+  // Kasir A sells 3 items -> remaining 7
+  const packetJson = JSON.stringify({
+    v: 1,
+    opId: 'OP-LAN-1',
+    deviceId: 'DEV-KASIR-A',
+    branchId: 'store_pusat',
+    scope: 'branch',
+    kind: 'checkout',
+    sentAt: 2000,
+    branchInventory: [
+      {
+        id: 'store_pusat::PRD-LAN-1',
+        branch_id: 'store_pusat',
+        product_id: 'PRD-LAN-1',
+        quantity: 7,
+        updated_at: 2000,
+        version: 2,
+      },
+    ],
+    transaction: {
+      id: 'TRX-LAN-1',
+      idempotencyKey: 'OP-LAN-1',
+      date: '2026-12-17T08:00:00.000Z',
+      items: [],
+      subtotal: 75000,
+      tax: 0,
+      service: 0,
+      taxRate: 0,
+      serviceRate: 0,
+      total: 75000,
+      payAmount: 100000,
+      change: 25000,
+      method: 'cash',
+      customer: 'Guest',
+      cashier: 'Kasir A',
+      terminalId: 'K01',
+      shiftId: null,
+      branch: 'Pusat',
+      storeId: 'store_pusat',
+      branch_id: 'store_pusat',
+      status: 'completed',
+      synced: false,
+    },
+  });
+
+  const res1 = await applyIncomingLanSyncPacket(kasirB, packetJson, {
+    activeBranchId: 'store_pusat',
+    localDeviceId: 'DEV-KASIR-B',
+  });
+  assert.equal(res1.applied, true);
+  assert.equal(res1.updatedInventory, 1);
+  assert.equal(res1.addedTransactions, 1);
+
+  const prodsAfter = await kasirB.getProductsForBranch('store_pusat');
+  assert.equal(prodsAfter.find((p) => p.id === 'PRD-LAN-1')?.stock, 7);
+
+  // Duplicate opId is ignored
+  const resDup = await applyIncomingLanSyncPacket(kasirB, packetJson, {
+    activeBranchId: 'store_pusat',
+    localDeviceId: 'DEV-KASIR-B',
+  });
+  assert.equal(resDup.applied, false);
+  assert.equal(resDup.duplicate, true);
+
+  // Other branch packet is isolated & ignored
+  const otherBranchJson = JSON.stringify({
+    v: 1,
+    opId: 'OP-LAN-OTHER',
+    deviceId: 'DEV-KASIR-C',
+    branchId: 'store_cabang_2',
+    scope: 'branch',
+    kind: 'checkout',
+    sentAt: 3000,
+    branchInventory: [
+      {
+        id: 'store_cabang_2::PRD-LAN-1',
+        branch_id: 'store_cabang_2',
+        product_id: 'PRD-LAN-1',
+        quantity: 0,
+        updated_at: 3000,
+        version: 3,
+      },
+    ],
+  });
+  const resOther = await applyIncomingLanSyncPacket(kasirB, otherBranchJson, {
+    activeBranchId: 'store_pusat',
+    localDeviceId: 'DEV-KASIR-B',
+  });
+  assert.equal(resOther.applied, false);
+
+  kasirB.close();
 });
 

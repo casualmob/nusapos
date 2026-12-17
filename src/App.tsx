@@ -54,6 +54,13 @@ import {
   type PacedSyncProgress,
   type PacedSyncResult,
 } from './services/driveSyncQueueService';
+import {
+  applyIncomingLanSyncPacket,
+  broadcastLanSyncPacket,
+  startLanSyncListener,
+  updateLanSyncIdentity,
+  type LanSyncPacket,
+} from './services/lanSyncService';
 
 const NativeBluetoothPrinter = registerPlugin<{
   listPairedDevices: () => Promise<{ devices: Array<{ name: string; address: string }> }>;
@@ -96,6 +103,7 @@ declare global {
         options?: { fromAdmin?: boolean; readOnly?: boolean }
       ) => void;
       onDriveSyncCompleted?: (result: PacedSyncResult) => Promise<void> | void;
+      onLanSyncReceived?: () => Promise<void> | void;
       handleBackNavigation?: () => 'handled' | 'exit';
       [key: string]: unknown;
     };
@@ -282,6 +290,19 @@ export default function App() {
           });
         }, 12000);
       },
+      broadcastLanUpdate: (payload: Omit<LanSyncPacket, 'v' | 'deviceId' | 'sentAt'>) => {
+        const deviceId = authClient.getOrCreateDeviceId();
+        void broadcastLanSyncPacket({
+          v: 1,
+          deviceId,
+          sentAt: Date.now(),
+          ...payload,
+        });
+      },
+      syncLanIdentity: (branchId: string) => {
+        const deviceId = authClient.getOrCreateDeviceId();
+        void updateLanSyncIdentity(branchId, deviceId);
+      },
       onAdminTabChanged: (tab: string, mountNode: HTMLElement | null) => {
         setBranchMonitorMountNode(tab === 'branch_monitor' ? mountNode : null);
       },
@@ -327,6 +348,26 @@ export default function App() {
       nativeBluetoothPrinter: NativeBluetoothPrinter,
       nativeImagePicker: NativeImagePicker,
     };
+
+    const localDeviceId = authClient.getOrCreateDeviceId();
+    let stopLanListener: (() => Promise<void>) | null = null;
+    void startLanSyncListener({
+      branchId: '',
+      deviceId: localDeviceId,
+      onPacket: (payloadJson) => {
+        const ctx = window.app?.getActiveGoogleSessionContext?.();
+        void applyIncomingLanSyncPacket(dbAdapter, payloadJson, {
+          activeBranchId: ctx?.branchId ?? null,
+          localDeviceId,
+        }).then((res) => {
+          if (res.applied) {
+            void window.app?.onLanSyncReceived?.();
+          }
+        });
+      },
+    }).then((stop) => {
+      stopLanListener = stop;
+    });
 
     const cleanup = initOriginalNusaPos({
       Chart,

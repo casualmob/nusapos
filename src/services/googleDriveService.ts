@@ -123,6 +123,9 @@ export async function verifyGoogleDriveAccess(
   };
 }
 
+const FOLDER_MIME = 'application/vnd.google-apps.folder';
+const cachedFolderIds = new Map<string, string>();
+
 /**
  * Ensures the app-owned `NUSAPOS_Backups` folder exists in the user's Google Drive (scope `drive.file`).
  */
@@ -131,6 +134,11 @@ export async function ensureNusaPosRootFolder(
   folderName = 'NUSAPOS_Backups',
   options?: DriveClientOptions
 ): Promise<string> {
+  const useCache = !options?.fetchImpl;
+  const cacheKey = `root:${accessToken.slice(-12)}:${folderName}`;
+  if (useCache && cachedFolderIds.has(cacheKey)) {
+    return cachedFolderIds.get(cacheKey)!;
+  }
   const safeName = escapeDriveQueryValue(folderName);
   const q = `mimeType='${FOLDER_MIME}' and name='${safeName}' and trashed=false and appProperties has { key='nusaposRoot' and value='true' }`;
   const searchRes = await driveFetch(
@@ -141,6 +149,7 @@ export async function ensureNusaPosRootFolder(
   );
   const searchData = (await searchRes.json()) as { files?: Array<{ id: string }> };
   if (searchData.files && searchData.files.length > 0) {
+    if (useCache) cachedFolderIds.set(cacheKey, searchData.files[0].id);
     return searchData.files[0].id;
   }
 
@@ -162,6 +171,7 @@ export async function ensureNusaPosRootFolder(
     options
   );
   const created = (await createRes.json()) as { id: string };
+  if (useCache) cachedFolderIds.set(cacheKey, created.id);
   return created.id;
 }
 
@@ -174,6 +184,11 @@ export async function ensureBranchBackupFolder(
   branchId: string,
   options?: DriveClientOptions
 ): Promise<string> {
+  const useCache = !options?.fetchImpl;
+  const cacheKey = `branch:${rootFolderId}:${branchId}`;
+  if (useCache && cachedFolderIds.has(cacheKey)) {
+    return cachedFolderIds.get(cacheKey)!;
+  }
   const folderName = `branch_${branchId}`;
   const safeName = escapeDriveQueryValue(folderName);
   const safeParent = escapeDriveQueryValue(rootFolderId);
@@ -186,6 +201,7 @@ export async function ensureBranchBackupFolder(
   );
   const searchData = (await searchRes.json()) as { files?: Array<{ id: string }> };
   if (searchData.files && searchData.files.length > 0) {
+    if (useCache) cachedFolderIds.set(cacheKey, searchData.files[0].id);
     return searchData.files[0].id;
   }
 
@@ -208,6 +224,7 @@ export async function ensureBranchBackupFolder(
     options
   );
   const created = (await createRes.json()) as { id: string };
+  if (useCache) cachedFolderIds.set(cacheKey, created.id);
   return created.id;
 }
 

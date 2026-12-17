@@ -26,6 +26,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(NusaPosGoogleAuthPlugin.class);
         registerPlugin(NusaPosBluetoothPrinterPlugin.class);
         registerPlugin(NusaPosImagePickerPlugin.class);
+        registerPlugin(NusaPosLanSyncPlugin.class);
 
         super.onCreate(savedInstanceState);
 

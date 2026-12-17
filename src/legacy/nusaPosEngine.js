@@ -1152,6 +1152,9 @@ const BLE = {
                         : [];
                     this.state.branchInventory = allBranchInventory;
                     this.state.products = this.applyBranchInventoryOverlay(allProducts, allBranchInventory, activeBranchId);
+                    if (activeBranchId && typeof googleDriveBridge.syncLanIdentity === 'function') {
+                        googleDriveBridge.syncLanIdentity(activeBranchId);
+                    }
                     
                     // Load customers for current branch
                     const allCustomers = await db.getAll('customers');
@@ -3390,6 +3393,30 @@ async uploadPendingData(options = {}) {
                 this.showToast(`Selamat datang di Dashboard Admin (${session.branch})`, 'success');
             },
 
+            async onLanSyncReceived() {
+                const activeBranchId = this.getActiveBranchId();
+                try {
+                    const [allProds, allInv, allTxs] = await Promise.all([
+                        db.getAll('products'),
+                        typeof db.getBranchInventory === 'function' ? db.getBranchInventory() : [],
+                        db.getAll('transactions'),
+                    ]);
+                    const matchesActiveBranch = (rec) =>
+                        typeof branchIdentity.matchesBranchIdentity === 'function'
+                            ? branchIdentity.matchesBranchIdentity(rec, activeBranchId, this.state.currentBranch)
+                            : true;
+                    this.state.branchInventory = allInv;
+                    this.state.products = this.applyBranchInventoryOverlay(allProds, allInv, activeBranchId);
+                    this.state.allTransactions = allTxs;
+                    this.state.transactions = allTxs.filter(matchesActiveBranch);
+                    this.filterProducts();
+                    this.renderHistory();
+                    if (this.state.currentMode === 'admin' && this.state.adminTab === 'products') {
+                        this.renderProductsAdmin();
+                    }
+                } catch {}
+            },
+
             async onDriveSyncCompleted(result) {
                 if (!result || !result.ok) return;
                 const syncedIds = new Set(Array.isArray(result.syncedTransactionIds) ? result.syncedTransactionIds : []);
@@ -4381,6 +4408,24 @@ async addToCart(productId) {
                             } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
                                 googleDriveBridge.scheduleDriveSync();
                             }
+                        }
+                        if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                            googleDriveBridge.broadcastLanUpdate({
+                                opId,
+                                branchId: currentStoreId,
+                                scope: 'branch',
+                                kind: 'checkout',
+                                branchInventory: checkoutRes.updatedInventories || (checkoutRes.updatedProducts || []).map(p => ({
+                                    id: `${currentStoreId}::${p.id}`,
+                                    branch_id: currentStoreId,
+                                    product_id: String(p.id),
+                                    quantity: p.stock ?? null,
+                                    updated_at: Date.now(),
+                                    version: Number(p.version || 1),
+                                })),
+                                transaction: checkoutRes.transaction || transaction,
+                                ledgerEntries: checkoutRes.ledgerEntries,
+                            });
                         }
                         
                         if(this.state.splitMode) { 
@@ -6351,6 +6396,24 @@ exportDashboard(type) {
                             googleDriveBridge.scheduleDriveSync();
                         }
                     }
+                    if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                        const mutBranchId = this.getActiveBranchId(prod.storeId);
+                        googleDriveBridge.broadcastLanUpdate({
+                            opId,
+                            branchId: mutBranchId,
+                            scope: 'branch',
+                            kind: 'stock',
+                            branchInventory: mutRes.inventory ? [mutRes.inventory] : [{
+                                id: `${mutBranchId}::${mutRes.product.id}`,
+                                branch_id: mutBranchId,
+                                product_id: String(mutRes.product.id),
+                                quantity: mutRes.product.stock ?? null,
+                                updated_at: Date.now(),
+                                version: Number(mutRes.product.version || 1),
+                            }],
+                            ledgerEntries: mutRes.ledgerEntry ? [mutRes.ledgerEntry] : undefined,
+                        });
+                    }
 
                     broadcastStateChange('stock_adjusted', { productId: mutRes.product.id, newStock: mutRes.product.stock });
                     this.showToast(
@@ -7092,6 +7155,17 @@ exportDashboard(type) {
                 this.refreshCategoriesState(true);
                 this.filterProducts();
                 broadcastStateChange('product_saved', { id: savedProd.id });
+                if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                    googleDriveBridge.broadcastLanUpdate({
+                        opId: saveRes.pendingOp?.opId || this.generateId('OP-PRD'),
+                        branchId: targetBranchId,
+                        scope: savedProd.storeId === 'all' ? 'all' : 'branch',
+                        kind: 'product',
+                        products: [savedProd],
+                        branchInventory: saveRes.inventory ? [saveRes.inventory] : undefined,
+                        ledgerEntries: saveRes.ledgerEntry ? [saveRes.ledgerEntry] : undefined,
+                    });
+                }
                 if (this.isDeviceOnline()) {
                     if (API_URL) {
                         this.uploadPendingData();
@@ -10250,6 +10324,24 @@ showToast(message, type = 'info') {
                         } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
                             googleDriveBridge.scheduleDriveSync();
                         }
+                    }
+                    if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                        const mutBranchId = this.getActiveBranchId(mutRes.product.storeId);
+                        googleDriveBridge.broadcastLanUpdate({
+                            opId: mutRes.ledgerEntry?.opId || this.generateId('OP-STK'),
+                            branchId: mutBranchId,
+                            scope: 'branch',
+                            kind: 'stock',
+                            branchInventory: mutRes.inventory ? [mutRes.inventory] : [{
+                                id: `${mutBranchId}::${mutRes.product.id}`,
+                                branch_id: mutBranchId,
+                                product_id: String(mutRes.product.id),
+                                quantity: mutRes.product.stock ?? null,
+                                updated_at: Date.now(),
+                                version: Number(mutRes.product.version || 1),
+                            }],
+                            ledgerEntries: mutRes.ledgerEntry ? [mutRes.ledgerEntry] : undefined,
+                        });
                     }
 
                     broadcastStateChange('stock_adjusted', { productId: mutRes.product.id, newStock: mutRes.product.stock });
