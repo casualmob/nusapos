@@ -1625,10 +1625,10 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
                         if (this.hasUnsyncedDriveData() && Date.now() >= (this._nextAutoSyncAt || 0)) {
                             void this.uploadPendingData({ silent: true });
                         } else if (!this.hasUnsyncedDriveData()) {
-                            void this.pullLatestBranchStockFromDrive({ reloadUi: true, timeoutMs: 8000 });
+                            void this.pullLatestBranchStockFromDrive({ reloadUi: true, timeoutMs: 4000 });
                         }
                     }
-                }, 20000);
+                }, 5000);
 
                 this._lastFocusSyncAt = Date.now();
                 this._handleVisibilitySync = () => {

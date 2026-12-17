@@ -1462,6 +1462,8 @@ export async function restoreBackupPackage(
   }
 }
 
+const lastPullModifiedByDb = new WeakMap<DatabaseAdapter, Map<string, string>>();
+
 /**
  * Pulls authoritative live/primary backups from Google Drive and safely merges them into
  * local DB (`merge_dedupe`) without overwriting local unsynced transactions/stock deltas,
@@ -1475,6 +1477,7 @@ export async function pullAndMergeLatestFromDrive(
     role: NusaPosUserRole;
     branchId?: string | null;
     preserveCurrentBranch?: boolean;
+    skipModifiedCache?: boolean;
     driveOptions?: DriveClientOptions;
   }
 ): Promise<DrivePullMergeResult> {
@@ -1517,8 +1520,21 @@ export async function pullAndMergeLatestFromDrive(
   let mergedTransactions = 0;
   let mergedInventory = 0;
   const mergedIds: string[] = [];
+  let seenMap = lastPullModifiedByDb.get(db);
+  if (!seenMap) {
+    seenMap = new Map<string, string>();
+    lastPullModifiedByDb.set(db, seenMap);
+  }
+  let skippedByCache = 0;
 
   for (const file of targets) {
+    const cacheKey = `${options.role}:${options.branchId || 'all'}:${file.id}`;
+    const modStamp = String(file.modifiedTime || file.createdTime || '');
+    if (!options.skipModifiedCache && modStamp && seenMap.get(cacheKey) === modStamp) {
+      skippedByCache++;
+      continue;
+    }
+
     const rawJson = await downloadDriveBackupFile(accessToken, file.id, options.driveOptions);
     const res = await restoreBackupPackage(db, rawJson, {
       accessContext: {
@@ -1535,10 +1551,22 @@ export async function pullAndMergeLatestFromDrive(
       mergedIds.push(file.id);
       mergedTransactions += res.dedupeStats.transactionsRestored;
       mergedInventory += res.dedupeStats.branchInventoryUpserted;
+      if (modStamp) {
+        seenMap.set(cacheKey, modStamp);
+      }
     }
   }
 
   if (mergedIds.length === 0) {
+    if (skippedByCache === targets.length) {
+      return {
+        ok: true,
+        merged: false,
+        backupFileIds: targets.map((f) => f.id),
+        mergedTransactions: 0,
+        mergedInventory: 0,
+      };
+    }
     return {
       ok: true,
       merged: false,

@@ -718,6 +718,7 @@ export async function syncBranchNowToGoogleDrive(
     accessToken?: string | null;
     allowInteractiveAuth?: boolean;
     includeSpreadsheetAndBackup?: boolean;
+    skipSpreadsheet?: boolean;
     mergeRemoteBeforeUpload?: boolean;
     chunkSize?: number;
     paceDelayMs?: number;
@@ -741,7 +742,17 @@ export async function syncBranchNowToGoogleDrive(
   }
 
   if (activeUnifiedSyncPromise) {
-    pendingUnifiedSyncRequest = { db, options };
+    const prevSkipSheet = pendingUnifiedSyncRequest?.options.skipSpreadsheet;
+    pendingUnifiedSyncRequest = {
+      db,
+      options: {
+        ...options,
+        skipSpreadsheet:
+          prevSkipSheet === false || options.skipSpreadsheet === false
+            ? false
+            : options.skipSpreadsheet,
+      },
+    };
     return activeUnifiedSyncPromise.then(async (prevResult) => {
       const queued = pendingUnifiedSyncRequest;
       if (queued && !activeUnifiedSyncPromise) {
@@ -849,6 +860,7 @@ export async function syncBranchNowToGoogleDrive(
           createdByRole: options.role,
           createdByGoogleEmail: profile?.email ?? linkState.googleEmail ?? null,
           upsertLive: true,
+          skipSpreadsheet: Boolean(options.skipSpreadsheet),
           driveOptions: options.driveOptions,
         });
         backupFileId = backupRes.driveFile.id;

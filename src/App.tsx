@@ -156,10 +156,13 @@ export default function App() {
     dbAdapterRef.current = dbAdapter;
 
     let scheduledSyncTimer: number | null = null;
+    let scheduledSheetSyncTimer: number | null = null;
 
     const triggerPacedDriveSync = async (opts?: {
       silent?: boolean;
       allowInteractiveAuth?: boolean;
+      skipSpreadsheet?: boolean;
+      fast?: boolean;
     }): Promise<PacedSyncResult> => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         return {
@@ -194,9 +197,10 @@ export default function App() {
         role: ctx.role,
         allowInteractiveAuth: Boolean(opts?.allowInteractiveAuth),
         includeSpreadsheetAndBackup: true,
-        chunkSize: 5,
-        paceDelayMs: opts?.silent ? 500 : 150,
-        settleDelayMs: opts?.silent ? 400 : 100,
+        skipSpreadsheet: Boolean(opts?.skipSpreadsheet),
+        chunkSize: opts?.fast ? 20 : 5,
+        paceDelayMs: opts?.fast ? 0 : (opts?.silent ? 500 : 150),
+        settleDelayMs: opts?.fast ? 0 : (opts?.silent ? 400 : 100),
         onProgress: (p) => setPacedSyncProgress(p),
       });
       if (res.ok) {
@@ -251,13 +255,32 @@ export default function App() {
         return res;
       },
       scheduleDriveSync: () => {
+        // Tier 1 (Fast stock & transaction priority, ~200ms): push live JSON backup immediately without waiting for .xlsx/Sheets
         if (scheduledSyncTimer !== null) {
           window.clearTimeout(scheduledSyncTimer);
         }
         scheduledSyncTimer = window.setTimeout(() => {
           scheduledSyncTimer = null;
-          void triggerPacedDriveSync({ silent: true, allowInteractiveAuth: false });
-        }, 900);
+          void triggerPacedDriveSync({
+            silent: true,
+            allowInteractiveAuth: false,
+            skipSpreadsheet: true,
+            fast: true,
+          });
+        }, 200);
+
+        // Tier 2 (Deferred spreadsheet & report backup, ~12s): keep Google Sheets up-to-date in background
+        if (scheduledSheetSyncTimer !== null) {
+          window.clearTimeout(scheduledSheetSyncTimer);
+        }
+        scheduledSheetSyncTimer = window.setTimeout(() => {
+          scheduledSheetSyncTimer = null;
+          void triggerPacedDriveSync({
+            silent: true,
+            allowInteractiveAuth: false,
+            skipSpreadsheet: false,
+          });
+        }, 12000);
       },
       onAdminTabChanged: (tab: string, mountNode: HTMLElement | null) => {
         setBranchMonitorMountNode(tab === 'branch_monitor' ? mountNode : null);
