@@ -22,9 +22,10 @@ import java.util.concurrent.Executors;
 import org.json.JSONObject;
 
 /**
- * Zero-configuration LAN Wi-Fi sync plugin for NUSAPOS devices on the same restaurant router.
- * Uses UDP Multicast (239.255.77.88:47888) + interface broadcast fallback to deliver
- * sub-second stock & transaction updates between cashiers without manual IP setup.
+ * Zero-configuration LAN sync plugin for NUSAPOS devices on the same local network
+ * (Wi-Fi, USB-to-Ethernet LAN cable, or USB Tethering).
+ * Uses UDP Multicast (239.255.77.88:47888) + per-interface subnet & limited broadcast
+ * to deliver sub-second stock & transaction updates without manual IP setup.
  */
 @CapacitorPlugin(name = "NusaPosLanSync")
 public class NusaPosLanSyncPlugin extends Plugin {
@@ -84,11 +85,14 @@ public class NusaPosLanSyncPlugin extends Plugin {
             try (DatagramSocket socket = new DatagramSocket()) {
                 socket.setBroadcast(true);
                 InetAddress group = InetAddress.getByName(MULTICAST_GROUP);
-                DatagramPacket mPacket = new DatagramPacket(bytes, bytes.length, group, LAN_PORT);
-                socket.send(mPacket);
-                sent = true;
+                try {
+                    DatagramPacket mPacket = new DatagramPacket(bytes, bytes.length, group, LAN_PORT);
+                    socket.send(mPacket);
+                    sent = true;
+                } catch (Exception ignored) {
+                }
 
-                // Also send subnet-directed broadcast on active Wi-Fi/LAN interfaces
+                // Send subnet-directed broadcast on ALL active Wi-Fi, Ethernet LAN (eth*), and USB Tethering (rndis*/usb*) interfaces
                 Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
                 if (interfaces != null) {
                     for (NetworkInterface nif : Collections.list(interfaces)) {
@@ -99,11 +103,21 @@ public class NusaPosLanSyncPlugin extends Plugin {
                                 try {
                                     DatagramPacket bPacket = new DatagramPacket(bytes, bytes.length, bcast, LAN_PORT);
                                     socket.send(bPacket);
+                                    sent = true;
                                 } catch (Exception ignored) {
                                 }
                             }
                         }
                     }
+                }
+
+                // Fallback limited broadcast for USB tethering / ad-hoc OTG links
+                try {
+                    InetAddress limitedBcast = InetAddress.getByName("255.255.255.255");
+                    DatagramPacket lPacket = new DatagramPacket(bytes, bytes.length, limitedBcast, LAN_PORT);
+                    socket.send(lPacket);
+                    sent = true;
+                } catch (Exception ignored) {
                 }
             } catch (Exception ignored) {
             }
@@ -129,7 +143,28 @@ public class NusaPosLanSyncPlugin extends Plugin {
             sock.bind(new InetSocketAddress(LAN_PORT));
             sock.setBroadcast(true);
             InetAddress group = InetAddress.getByName(MULTICAST_GROUP);
-            sock.joinGroup(group);
+            InetSocketAddress groupSocketAddr = new InetSocketAddress(group, LAN_PORT);
+
+            // Join multicast on every active non-loopback interface (Wi-Fi, Ethernet LAN, USB Tethering)
+            boolean joinedAny = false;
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            if (interfaces != null) {
+                for (NetworkInterface nif : Collections.list(interfaces)) {
+                    try {
+                        if (!nif.isUp() || nif.isLoopback()) continue;
+                        sock.joinGroup(groupSocketAddr, nif);
+                        joinedAny = true;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (!joinedAny) {
+                try {
+                    sock.joinGroup(group);
+                } catch (Exception ignored) {
+                    // Still keep socket open to receive subnet/limited UDP broadcasts
+                }
+            }
             multicastSocket = sock;
             listening = true;
 
