@@ -869,6 +869,7 @@ export async function performBackupToGoogleDrive(
         ...pkg,
         branchId: bid,
         branchName: st.name || bid,
+        deviceId: 'admin_push',
         scope: 'branch',
         checksumSha256: branchChecksum,
         recordCounts: countPayloadRecords(branchPayload),
@@ -889,7 +890,6 @@ export async function performBackupToGoogleDrive(
             {
               ...options.driveOptions,
               upsertLive: true,
-              deviceId: 'admin_push',
             }
           );
         }

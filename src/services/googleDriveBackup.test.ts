@@ -2381,9 +2381,9 @@ test('GDRV-33: Admin full_database backup fans out isolated branch live JSONs so
     if (url.includes('/upload/drive/v3/files') && (method === 'POST' || method === 'PATCH')) {
       const rawBody = typeof init?.body === 'string' ? init.body : new TextDecoder().decode(init?.body as Uint8Array);
       const parts = rawBody.split(/\r\n--[^\r\n]+\r\n|\r\n--[^\r\n]+--/);
-      const metaPart = parts.find((p) => p.includes('application/json'));
-      const metaJson = metaPart ? JSON.parse(metaPart.split('\r\n\r\n')[1]) : {};
-      const payloadPart = parts[2] || '';
+      const metaPart = parts[0] || '';
+      const metaJson = metaPart.includes('\r\n\r\n') ? JSON.parse(metaPart.split('\r\n\r\n')[1]) : {};
+      const payloadPart = parts[1] || '';
       const payloadBody = payloadPart.includes('\r\n\r\n') ? payloadPart.split('\r\n\r\n')[1] : '';
       const name = String(metaJson.name || `file_${fileSeq}`);
       const id = `drv_${fileSeq++}`;
