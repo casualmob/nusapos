@@ -123,7 +123,6 @@ export async function verifyGoogleDriveAccess(
   };
 }
 
-const FOLDER_MIME = 'application/vnd.google-apps.folder';
 const cachedFolderIds = new Map<string, string>();
 
 /**
