@@ -22,6 +22,8 @@ export const NUSAPOS_SQLITE_DDL_STATEMENTS: readonly string[] = [
     password_salt TEXT NULL,
     offline_verifier_json TEXT NULL,
     workspace_verifier_json TEXT NULL,
+    primary_blackout_device_id TEXT NULL,
+    primary_blackout_device_label TEXT NULL,
     terminal_id TEXT NOT NULL DEFAULT 'K01',
     device_id TEXT NULL,
     cashier_name TEXT NOT NULL DEFAULT 'Kasir',

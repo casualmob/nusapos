@@ -528,6 +528,28 @@ export default function App() {
         void triggerPacedDriveSync({ silent: true }).then((res) => {
           if (res.ok) {
             void runScheduledBackupIfDue().catch(() => {});
+            // Follow-up pull so if Kasir 1 finished uploading blackout transactions slightly later, Kasir 2 still receives them
+            window.setTimeout(() => {
+              if (!navigator.onLine) return;
+              const ctx = window.app?.getActiveGoogleSessionContext?.();
+              if (!ctx?.branchId) return;
+              void googleDriveBridge
+                .pullLatestForBranch({ branchId: ctx.branchId, role: ctx.role })
+                .then((pullRes) => {
+                  if (pullRes?.ok && pullRes?.merged) {
+                    void window.app?.onDriveSyncCompleted?.({
+                      ok: true,
+                      batchesProcessed: 0,
+                      itemsMarkedSynced: 0,
+                      snapshotUploaded: false,
+                      mergedRemote: true,
+                      pulledTransactions: pullRes.mergedTransactions,
+                      pulledInventory: pullRes.mergedInventory,
+                    });
+                  }
+                })
+                .catch(() => {});
+            }, 6000);
           } else if (res.errorCode === 'NETWORK' && navigator.onLine) {
             reconnectRetryTimer = window.setTimeout(() => {
               reconnectRetryTimer = null;
@@ -579,6 +601,12 @@ export default function App() {
       }
       if (scheduledSyncTimer !== null) {
         window.clearTimeout(scheduledSyncTimer);
+      }
+      if (scheduledSheetSyncTimer !== null) {
+        window.clearTimeout(scheduledSheetSyncTimer);
+      }
+      if (stopLanListener) {
+        void stopLanListener();
       }
       window.clearInterval(pacedSyncTimer);
       window.clearInterval(autoBackupTimer);

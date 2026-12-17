@@ -153,6 +153,8 @@ export interface StoreBranch {
   passwordSalt?: string;
   offlineVerifier?: OfflineVerifierRecord | null;
   workspaceVerifier?: OfflineVerifierRecord | null;
+  primaryBlackoutDeviceId?: string;
+  primaryBlackoutDeviceLabel?: string;
   terminalId?: string;
   cashierName?: string;
   receiptConfig?: Partial<ReceiptConfig> | null;

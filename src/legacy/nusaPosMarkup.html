@@ -323,7 +323,12 @@
                                     <div class="flex justify-between"><span class="text-gray-500">Cabang</span><span id="kasir-acc-branch" class="font-bold text-gray-800">Pusat</span></div>
                                     <div class="flex justify-between"><span class="text-gray-500">Username</span><span id="kasir-acc-username" class="font-mono font-bold text-gray-700">pusat</span></div>
                                     <div class="flex justify-between"><span class="text-gray-500">Terminal / Kasir</span><span id="kasir-acc-terminal" class="font-bold text-blue-600">K01 • Kasir</span></div>
+                                    <div class="flex justify-between items-center pt-1 border-t border-gray-200/70"><span class="text-gray-500">Mode Blackout (Offline)</span><span id="kasir-blackout-status" class="font-bold text-emerald-600">Kasir Utama</span></div>
                                 </div>
+                                <button type="button" onclick="app.setThisDeviceAsPrimaryBlackoutCashier()" id="btn-set-primary-blackout" class="w-full mb-2.5 py-2.5 bg-blue-50 border border-blue-200 text-blue-700 rounded-xl text-xs font-bold hover:bg-blue-100 transition flex items-center justify-center gap-2">
+                                    <i class="fa-solid fa-shield-halved"></i>
+                                    <span>Jadikan Perangkat Ini Kasir Utama (Blackout)</span>
+                                </button>
                                 <button type="button" onclick="app.logoutKasir()" id="btn-kasir-logout" class="w-full py-3 bg-white border border-gray-200 text-red-600 rounded-xl font-bold hover:bg-red-50 hover:border-red-200 transition flex items-center justify-center gap-2">
                                     <i class="fa-solid fa-right-from-bracket"></i>
                                     <span>Keluar / Ganti Akun Cabang</span>

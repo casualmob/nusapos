@@ -2986,6 +2986,43 @@ async uploadPendingData(options = {}) {
                 if (accUser) accUser.innerText = this.state.kasirSession?.username || '-';
                 const accTerm = document.getElementById('kasir-acc-terminal');
                 if (accTerm) accTerm.innerText = `${this.state.terminalId || 'K01'} • ${this.state.cashierName || 'Kasir'}`;
+                const blackoutEl = document.getElementById('kasir-blackout-status');
+                const blackoutBtn = document.getElementById('btn-set-primary-blackout');
+                if (blackoutEl) {
+                    const activeBranchId = this.getActiveBranchId ? this.getActiveBranchId() : null;
+                    const activeStore = (this.state.stores || []).find((s) => (s.branch_id || s.id) === activeBranchId);
+                    const localDevId = getDeviceId();
+                    const primaryId = activeStore?.primaryBlackoutDeviceId;
+                    const isPrimary = !primaryId || primaryId === localDevId;
+                    blackoutEl.innerText = isPrimary
+                        ? 'Kasir Utama (Aktif Offline)'
+                        : `Kasir Pendamping (${activeStore?.primaryBlackoutDeviceLabel || 'Utama: Perangkat Lain'})`;
+                    blackoutEl.className = isPrimary ? 'font-bold text-emerald-600' : 'font-bold text-amber-600';
+                    if (blackoutBtn) {
+                        blackoutBtn.classList.toggle('hidden', isPrimary);
+                    }
+                }
+            },
+
+            async setThisDeviceAsPrimaryBlackoutCashier() {
+                const activeBranchId = this.getActiveBranchId();
+                const idx = (this.state.stores || []).findIndex((s) => (s.branch_id || s.id) === activeBranchId);
+                if (idx < 0) return;
+                const localDevId = getDeviceId();
+                const label = `${this.state.terminalId || 'K01'} (${this.state.cashierName || 'Kasir'})`;
+                const updated = {
+                    ...this.state.stores[idx],
+                    primaryBlackoutDeviceId: localDevId,
+                    primaryBlackoutDeviceLabel: label,
+                    updatedAt: Date.now()
+                };
+                this.state.stores[idx] = updated;
+                await this.saveStoreToDB(updated);
+                this.updateTerminalUI();
+                if (this.isDeviceOnline() && !API_URL && typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                    googleDriveBridge.scheduleDriveSync();
+                }
+                this.showToast(`Perangkat ini ditetapkan sebagai Kasir Utama (Mode Blackout) cabang ${updated.name}`, 'success');
             },
 
             showLoginMode() {
@@ -3180,6 +3217,13 @@ async uploadPendingData(options = {}) {
                         }
                         await clearOfflineLockStatus(offlineScope);
                         matchedStore = candidate;
+                    }
+
+                    if (!matchedStore.primaryBlackoutDeviceId) {
+                        matchedStore.primaryBlackoutDeviceId = deviceId;
+                        matchedStore.primaryBlackoutDeviceLabel = `${(matchedStore.terminalId || 'K01').toUpperCase()} (${matchedStore.cashierName || matchedStore.name})`;
+                        matchedStore.updatedAt = Date.now();
+                        await this.saveStoreToDB(matchedStore);
                     }
 
                     const session = {
@@ -4308,6 +4352,18 @@ async addToCart(productId) {
                         const opId = this.generateId('OP');
                         const currentStore = this.state.stores.find(s => s.name === this.state.currentBranch);
                         const currentStoreId = currentStore ? currentStore.id : (this.state.stores.length > 0 ? this.state.stores[0].id : 'store_default');
+                        if (typeof posLogic.evaluateBlackoutCheckoutGuard === 'function') {
+                            const blackoutGuard = posLogic.evaluateBlackoutCheckoutGuard({
+                                isOnline: this.isDeviceOnline(),
+                                localDeviceId: getDeviceId(),
+                                primaryBlackoutDeviceId: currentStore?.primaryBlackoutDeviceId,
+                                primaryBlackoutDeviceLabel: currentStore?.primaryBlackoutDeviceLabel
+                            });
+                            if (!blackoutGuard.allowed) {
+                                this.showToast(blackoutGuard.reason || 'Mode Blackout: hanya Kasir Utama yang dapat bertransaksi saat offline.', 'error');
+                                return;
+                            }
+                        }
                         const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
                         const nextRemainingCart = this.state.splitMode ? remainingItems : [];
 

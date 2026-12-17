@@ -1210,4 +1210,50 @@ export function deleteCategoryFromData(
   };
 }
 
+export interface BlackoutGuardResult {
+  allowed: boolean;
+  isBlackout: boolean;
+  isPrimaryDevice: boolean;
+  reason?: string;
+}
+
+/**
+ * During a blackout (device completely offline), only 1 designated primary cashier device
+ * per branch is permitted to transact so stock cannot diverge between multiple offline devices.
+ */
+export function evaluateBlackoutCheckoutGuard(params: {
+  isOnline: boolean;
+  localDeviceId: string;
+  primaryBlackoutDeviceId?: string | null;
+  primaryBlackoutDeviceLabel?: string | null;
+}): BlackoutGuardResult {
+  const localId = String(params.localDeviceId || '').trim();
+  const primaryId = String(params.primaryBlackoutDeviceId || '').trim();
+  const isPrimaryDevice = !primaryId || (Boolean(localId) && primaryId === localId);
+
+  if (params.isOnline) {
+    return {
+      allowed: true,
+      isBlackout: false,
+      isPrimaryDevice,
+    };
+  }
+
+  if (isPrimaryDevice) {
+    return {
+      allowed: true,
+      isBlackout: true,
+      isPrimaryDevice: true,
+    };
+  }
+
+  const label = String(params.primaryBlackoutDeviceLabel || '').trim() || 'Kasir Utama';
+  return {
+    allowed: false,
+    isBlackout: true,
+    isPrimaryDevice: false,
+    reason: `Mode Blackout (Offline): Hanya perangkat ${label} yang dapat bertransaksi saat jaringan terputus untuk mencegah selisih stok.`,
+  };
+}
+
 

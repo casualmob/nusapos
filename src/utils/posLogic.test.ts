@@ -5,6 +5,7 @@ import {
   calculateCartTotals,
   computeProductSalesRanking,
   computeVoucherDiscount,
+  evaluateBlackoutCheckoutGuard,
   filterAdminTransactions,
   generateCollisionFreeId,
   generateProductCsvTemplate,
@@ -581,6 +582,50 @@ test('computeVoucherDiscount handles multi-voucher stacking and caps total at li
   assert.equal(computeVoucherDiscount(15000, 1, ['V3'], vouchers), 2250);
   // Unknown voucher IDs ignored gracefully
   assert.equal(computeVoucherDiscount(10000, 1, ['UNKNOWN'], vouchers), 0);
+});
+
+test('evaluateBlackoutCheckoutGuard enforces single primary cashier during offline blackout while allowing single-cashier offline mode', () => {
+  // Skema 1 (Online): both primary and secondary cashiers can transact
+  assert.equal(
+    evaluateBlackoutCheckoutGuard({
+      isOnline: true,
+      localDeviceId: 'DEV-KASIR-2',
+      primaryBlackoutDeviceId: 'DEV-KASIR-1',
+      primaryBlackoutDeviceLabel: 'K01 (Kasir 1)',
+    }).allowed,
+    true
+  );
+
+  // Skema 1 (Offline / Blackout): Kasir 1 (Primary) is allowed
+  const kasir1Offline = evaluateBlackoutCheckoutGuard({
+    isOnline: false,
+    localDeviceId: 'DEV-KASIR-1',
+    primaryBlackoutDeviceId: 'DEV-KASIR-1',
+    primaryBlackoutDeviceLabel: 'K01 (Kasir 1)',
+  });
+  assert.equal(kasir1Offline.allowed, true);
+  assert.equal(kasir1Offline.isBlackout, true);
+  assert.equal(kasir1Offline.isPrimaryDevice, true);
+
+  // Skema 1 (Offline / Blackout): Kasir 2 (Secondary) is blocked
+  const kasir2Offline = evaluateBlackoutCheckoutGuard({
+    isOnline: false,
+    localDeviceId: 'DEV-KASIR-2',
+    primaryBlackoutDeviceId: 'DEV-KASIR-1',
+    primaryBlackoutDeviceLabel: 'K01 (Kasir 1)',
+  });
+  assert.equal(kasir2Offline.allowed, false);
+  assert.equal(kasir2Offline.isBlackout, true);
+  assert.equal(kasir2Offline.isPrimaryDevice, false);
+  assert.match(kasir2Offline.reason || '', /K01 \(Kasir 1\)/);
+
+  // Skema 2 (1 cabang hanya 1 kasir / belum ada primaryBlackoutDeviceId): allowed offline
+  const singleCashierOffline = evaluateBlackoutCheckoutGuard({
+    isOnline: false,
+    localDeviceId: 'DEV-SINGLE',
+    primaryBlackoutDeviceId: undefined,
+  });
+  assert.equal(singleCashierOffline.allowed, true);
 });
 
 
