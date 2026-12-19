@@ -2,7 +2,7 @@
 
 **NUSAPOS** adalah aplikasi kasir (*Point of Sale*) Android & Web berbasis **Offline-First** dengan sinkronisasi dan backup otomatis ke **Google Drive pribadi milik pemilik toko** — gratis tanpa biaya sewa server bulanan.
 
-Dirancang untuk **UMKM, warung, kafe, dan toko ritel** (1–5 cabang), sekaligus dibuka sebagai proyek *open-source* untuk belajar arsitektur **React + Vite + Capacitor 8 + SQLite/IndexedDB + Native Android Plugins**.
+Dirancang untuk **UMKM, warung, kafe, dan toko ritel** (1–5 cabang), sekaligus dibuka sebagai proyek *source-available* untuk belajar arsitektur **React + Vite + Capacitor 8 + SQLite/IndexedDB + Native Android Plugins**.
 
 ---
 
@@ -65,5 +65,18 @@ npx cap sync android
 
 ---
 
-## Lisensi
-Proyek ini dirilis di bawah lisensi **MIT** — bebas digunakan oleh pelaku usaha, dipelajari, dan dikembangkan lebih lanjut. Lihat file [LICENSE](./LICENSE).
+## License
+
+Proyek **NusaPOS** dirilis di bawah lisensi **Source-Available / Non-Commercial Resale** (bukan lisensi *open-source* murni OSI). Lihat file [LICENSE](./LICENSE) untuk ketentuan lengkap.
+
+**Ringkasan Aturan:**
+- **Diperbolehkan:**
+  - Membaca, memodifikasi, dan membagikan ulang (*redistribute*) source code maupun rilis APK secara **gratis** dengan menyertakan atribusi asli (**NusaPOS / Noor Haqim**).
+  - Menggunakan aplikasi secara internal untuk operasional usaha/outlet sendiri (kasir, pencatatan transaksi, inventori, dan sinkronisasi pribadi).
+  - Menarik biaya jasa instalasi, setup, atau pelatihan secara terpisah tanpa menjual lisensi perangkat lunak, source code, atau APK-nya.
+- **Dilarang:**
+  - Menjual, menyewakan, mensublisensikan, atau mengomersialkan source code maupun hasil kompilasi/APK sebagai produk terpisah.
+  - Menghapus pemberitahuan hak cipta atau atribusi pembuat asli (**NusaPOS / Noor Haqim**).
+- **Penafian & Pengecualian:**
+  - Aplikasi disediakan **"AS IS"** tanpa garansi atau tanggung jawab hukum atas kerugian/kehilangan data.
+  - Kunci API, webhook payment gateway, keystore signing, dan modul komersial/pro terpisah tidak tercakup dalam lisensi ini.
