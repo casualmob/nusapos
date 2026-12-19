@@ -13,6 +13,7 @@ export interface LanSyncPacket {
   kind: 'checkout' | 'stock' | 'product' | 'cancel';
   sentAt: number;
   products?: StoredProduct[];
+  deletedProductIds?: string[];
   branchInventory?: BranchInventoryRecord[];
   transaction?: StoredTransaction | null;
   ledgerEntries?: StockLedgerEntry[];
@@ -184,6 +185,21 @@ export async function applyIncomingLanSyncPacket(
       if (!local || (remoteProd.updatedAt ?? 0) >= (local.updatedAt ?? 0)) {
         await db.put('products', remoteProd);
         updatedProducts++;
+      }
+    }
+  }
+
+  if (Array.isArray(packet.deletedProductIds) && packet.deletedProductIds.length > 0) {
+    const deleteSet = new Set(packet.deletedProductIds.map((id) => String(id)));
+    const allInv = await db.getAll<BranchInventoryRecord>('branch_inventory');
+    for (const delId of deleteSet) {
+      await db.delete('products', delId).catch(() => {});
+      updatedProducts++;
+    }
+    for (const inv of allInv) {
+      if (inv && deleteSet.has(String(inv.product_id))) {
+        await db.delete('branch_inventory', inv.id).catch(() => {});
+        updatedInventory++;
       }
     }
   }

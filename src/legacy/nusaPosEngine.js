@@ -7565,14 +7565,33 @@ exportDashboard(type) {
                         this.filterProducts();
                         this.renderProductsAdminTableOnly();
                         broadcastStateChange('product_deleted', { id: product.id });
-                        this.showToast('Produk dihapus (sinkronisasi berjalan di latar belakang)', 'success');
+                        if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                            googleDriveBridge.broadcastLanUpdate({
+                                opId: this.generateId('OP-DEL-LAN'),
+                                branchId: activeBranchId,
+                                scope: 'all',
+                                kind: 'product',
+                                deletedProductIds: [String(product.id)],
+                            });
+                        }
+                        this.showToast('Produk dihapus', 'success');
 
-                        // Jalankan sinkronisasi LAN & Google Drive di latar belakang agar tidak memblokir Admin
+                        // Prioritaskan sinkronisasi hapus produk ke perangkat lain di latar belakang
                         if (this.isDeviceOnline()) {
                             if (API_URL) {
                                 this.uploadPendingData();
-                            } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                                googleDriveBridge.scheduleDriveSync();
+                            } else {
+                                if (typeof googleDriveBridge.syncNow === 'function') {
+                                    void googleDriveBridge.syncNow({
+                                        silent: true,
+                                        allowInteractiveAuth: false,
+                                        skipSpreadsheet: true,
+                                        fast: true,
+                                    }).catch(() => {});
+                                }
+                                if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                                    googleDriveBridge.scheduleDriveSync();
+                                }
                             }
                         }
                     } catch (err) {
