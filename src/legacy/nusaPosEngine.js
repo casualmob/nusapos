@@ -1524,8 +1524,8 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
                 }
             }
             
-            // Perintah ESC/POS: GS v 0 dipecah per strip 24 baris agar buffer printer thermal 58mm tidak overflow
-            const stripHeight = 24;
+            // Perintah ESC/POS: GS v 0 dipecah per strip 16 baris agar buffer & daya printer thermal 58mm tidak drop
+            const stripHeight = 16;
             const chunks = [];
             let totalLen = 0;
             for (let yStart = 0; yStart < height; yStart += stripHeight) {
@@ -6682,11 +6682,11 @@ exportDashboard(type) {
                             const prodTitle = String(product.name || 'Produk').slice(0, 32);
                             const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
 
-                            // Render HANYA barcode + angka ke format JPG (persis seperti foto/logo struk)
-                            // pada lebar 256px (32 byte/baris, terbukti 100% kompatibel) dengan margin 0 agar batang barcode besar & tinggi
+                            // Render HANYA barcode + angka ke format JPG pada lebar aman 240px (30 byte/baris)
+                            // Tinggi batang 68px (~8.5mm) + margin 0 agar tetap lebar & jelas tanpa membebani baterai printer
                             const bCanvas = document.createElement('canvas');
-                            bCanvas.width = 256;
-                            bCanvas.height = 136;
+                            bCanvas.width = 240;
+                            bCanvas.height = 96;
                             const bCtx = bCanvas.getContext('2d');
                             bCtx.fillStyle = '#ffffff';
                             bCtx.fillRect(0, 0, bCanvas.width, bCanvas.height);
@@ -6696,9 +6696,9 @@ exportDashboard(type) {
                             JsBarcode(tmpImg, rawBarcode, {
                                 format: 'CODE128',
                                 width: barWidth,
-                                height: 98,
+                                height: 68,
                                 displayValue: true,
-                                fontSize: 24,
+                                fontSize: 22,
                                 margin: 0,
                             });
                             await new Promise((resolve, reject) => {
@@ -6720,9 +6720,13 @@ exportDashboard(type) {
                             });
 
                             const jpgDataUrl = bCanvas.toDataURL('image/jpeg', 0.95);
-                            const imageData = await this.processImageForPrinter(jpgDataUrl, 256);
+                            const imageData = await this.processImageForPrinter(jpgDataUrl, 240);
+                            const strips = Array.isArray(imageData?._escposStrips) && imageData._escposStrips.length > 0
+                                ? imageData._escposStrips
+                                : [imageData];
 
                             const headerCmds = [
+                                new Uint8Array(ESCPOS.INIT),
                                 new Uint8Array(ESCPOS.CENTER),
                                 new Uint8Array(ESCPOS.BOLD_ON),
                                 ESCPOS.encode(`${storeTitle}\n`),
@@ -6736,9 +6740,7 @@ exportDashboard(type) {
                             const footerCmds = [
                                 new Uint8Array(ESCPOS.CENTER),
                                 new Uint8Array(ESCPOS.BOLD_ON),
-                                new Uint8Array(ESCPOS.TEXT_BIG),
                                 ESCPOS.encode(`${priceLabel}\n`),
-                                new Uint8Array(ESCPOS.TEXT_NORMAL),
                                 new Uint8Array(ESCPOS.BOLD_OFF),
                                 ESCPOS.encode('\n\n\n'),
                             ];
@@ -6746,11 +6748,23 @@ exportDashboard(type) {
                             let fOff = 0;
                             footerCmds.forEach((a) => { footerBytes.set(a, fOff); fOff += a.length; });
 
-                            const okHead = await BluetoothPrinter.print(headerBytes);
-                            const okImg = okHead ? await BluetoothPrinter.print(imageData) : false;
-                            const okFoot = okImg ? await BluetoothPrinter.print(footerBytes) : false;
+                            let ok = await BluetoothPrinter.print(headerBytes);
+                            if (ok) {
+                                await new Promise(r => setTimeout(r, 150));
+                                for (let i = 0; i < strips.length; i++) {
+                                    ok = await BluetoothPrinter.print(strips[i]);
+                                    if (!ok) break;
+                                    if (i < strips.length - 1) {
+                                        await new Promise(r => setTimeout(r, 120));
+                                    }
+                                }
+                            }
+                            if (ok) {
+                                await new Promise(r => setTimeout(r, 150));
+                                ok = await BluetoothPrinter.print(footerBytes);
+                            }
 
-                            if (okHead && okImg && okFoot) {
+                            if (ok) {
                                 this.showToast('Label barcode selesai dicetak', 'success');
                             } else {
                                 this.showToast('Gagal mengirim label ke printer Bluetooth.', 'error');
