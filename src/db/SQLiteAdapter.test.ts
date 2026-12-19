@@ -372,28 +372,36 @@ test('SQLITE-06: Persists product costPrice across save/read and migrates legacy
 });
 
 test('SQLITE-07: Persists product imageDriveFileId, imageDriveUrl & imageUpdatedAt across save/read and migrates legacy products table', async () => {
-  const rawDb = new DatabaseSync(':memory:');
-  const driver = wrapNodeSqlite(rawDb);
-  // Simulate legacy products table without image_drive_* columns
-  await driver.exec(`
-    CREATE TABLE stores (id TEXT PRIMARY KEY, branch_id TEXT NOT NULL UNIQUE, name TEXT NOT NULL, username TEXT, password_hash TEXT, password_salt TEXT, offline_verifier TEXT, phone TEXT, address TEXT, updated_at INTEGER);
-    CREATE TABLE products (id TEXT PRIMARY KEY, name TEXT NOT NULL, barcode TEXT, category TEXT NOT NULL DEFAULT 'Umum', price INTEGER NOT NULL DEFAULT 0, cost_price INTEGER NOT NULL DEFAULT 0, stock INTEGER, store_id TEXT NOT NULL DEFAULT 'all', branch TEXT, branch_id TEXT, updated_at INTEGER);
-    CREATE TABLE branch_inventory (id TEXT PRIMARY KEY, branch_id TEXT NOT NULL, product_id TEXT NOT NULL, quantity INTEGER, updated_at INTEGER NOT NULL, version INTEGER NOT NULL DEFAULT 1);
-    CREATE TABLE stock_ledger (id TEXT PRIMARY KEY, op_id TEXT NOT NULL UNIQUE, branch_id TEXT NOT NULL, product_id TEXT NOT NULL, type TEXT NOT NULL, delta INTEGER, before_qty INTEGER, after_qty INTEGER, timestamp INTEGER NOT NULL, cashier TEXT, terminal_id TEXT, ref_id TEXT, note TEXT, synced INTEGER NOT NULL DEFAULT 0);
-    CREATE TABLE transactions (id TEXT PRIMARY KEY, date TEXT NOT NULL, branch TEXT NOT NULL, branch_id TEXT NOT NULL, store_id TEXT NOT NULL, cashier TEXT NOT NULL, terminal_id TEXT, shift_id TEXT, customer TEXT, method TEXT NOT NULL, subtotal INTEGER NOT NULL DEFAULT 0, discount INTEGER NOT NULL DEFAULT 0, voucher_discount INTEGER NOT NULL DEFAULT 0, tax INTEGER NOT NULL DEFAULT 0, service INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL DEFAULT 0, pay_amount INTEGER NOT NULL DEFAULT 0, change_amount INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'completed', cancel_reason TEXT, cancel_req_by TEXT, cancel_req_at TEXT, cancelled_at TEXT, cancelled_by TEXT, synced INTEGER NOT NULL DEFAULT 0, items_json TEXT NOT NULL);
-    CREATE TABLE customers (id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT, address TEXT, points INTEGER NOT NULL DEFAULT 0, branch TEXT, branch_id TEXT);
-    CREATE TABLE vouchers (id TEXT PRIMARY KEY, code TEXT NOT NULL, type TEXT NOT NULL, value INTEGER NOT NULL DEFAULT 0, min_spend INTEGER NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1, branch TEXT, branch_id TEXT);
-    CREATE TABLE bills (id TEXT PRIMARY KEY, table_no TEXT, customer_name TEXT, items_json TEXT NOT NULL, total INTEGER NOT NULL DEFAULT 0, branch TEXT, branch_id TEXT, created_at INTEGER);
-    CREATE TABLE shift (id TEXT PRIMARY KEY, cashier TEXT, terminal_id TEXT, start_time INTEGER, end_time INTEGER, start_cash INTEGER, end_cash INTEGER, expected_cash INTEGER, branch TEXT, branch_id TEXT);
-    CREATE TABLE cart (branch_key TEXT PRIMARY KEY, branch_id TEXT, items_json TEXT NOT NULL);
-    CREATE TABLE pending_uploads (id INTEGER PRIMARY KEY AUTOINCREMENT, op_id TEXT UNIQUE, type TEXT NOT NULL, action TEXT NOT NULL, branch_id TEXT, store_id TEXT, data_json TEXT NOT NULL, timestamp INTEGER NOT NULL);
-    CREATE TABLE settings (key TEXT PRIMARY KEY, value_json TEXT);
-    CREATE TABLE sync_state (key TEXT PRIMARY KEY, value_json TEXT);
-    INSERT INTO stores (id, branch_id, name) VALUES ('store_pusat', 'store_pusat', 'Pusat');
+  const driver = new NodeSqliteTestDriver();
+  await driver.open();
+  // Simulate legacy products table created before image_drive_* columns existed
+  await driver.execute(`
+    CREATE TABLE products (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      barcode TEXT NOT NULL DEFAULT '',
+      category TEXT NOT NULL DEFAULT 'Umum',
+      price REAL NOT NULL DEFAULT 0,
+      cost_price REAL NOT NULL DEFAULT 0,
+      stock INTEGER NULL,
+      store_id TEXT NOT NULL DEFAULT 'all',
+      branch_id TEXT NULL,
+      branch TEXT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at INTEGER NOT NULL
+    )
   `);
 
-  const sqlite = new SQLiteAdapter({ driver, dbName: 'legacy-img-mig' });
+  const sqlite = new SQLiteAdapter({ driver });
   await sqlite.open();
+
+  await sqlite.put('stores', {
+    id: 'store_pusat',
+    branch_id: 'store_pusat',
+    name: 'Pusat',
+    address: 'Jl. Merdeka 1',
+    active: true,
+  });
 
   const product = makeProduct({
     id: 'PRD-IMG-1',
