@@ -3,7 +3,7 @@ import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import type { DatabaseAdapter } from '../db/DatabaseAdapter';
 import type { NusaPosBackupPackage } from '../types/googleDrive';
-import { buildBackupFileName } from './googleDriveService';
+import { buildBackupFileName, buildLiveBackupFileName } from './googleDriveService';
 
 export interface DeviceStoragePermissionResult {
   granted: boolean;
@@ -117,9 +117,10 @@ export async function requestDeviceStoragePermission(
  * - On Browser/PWA: triggers clean JSON download directly to device Downloads folder.
  */
 export async function saveBackupPackageToDeviceStorage(
-  pkg: NusaPosBackupPackage
+  pkg: NusaPosBackupPackage,
+  options?: { liveUpsert?: boolean }
 ): Promise<LocalBackupWriteResult> {
-  const fileName = buildBackupFileName(pkg);
+  const fileName = options?.liveUpsert ? buildLiveBackupFileName(pkg) : buildBackupFileName(pkg);
   const content = JSON.stringify(pkg, null, 2);
 
   if (isNativeCapacitor()) {

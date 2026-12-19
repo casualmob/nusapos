@@ -30,6 +30,7 @@ import {
   updateGoogleDriveLinkStatus,
 } from './googleAccountLinker';
 import { syncMenuImagesWithGoogleDrive } from './menuImageSyncService';
+import { isNativeCapacitor, saveBackupPackageToDeviceStorage } from './deviceStorageService';
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
@@ -882,6 +883,10 @@ export async function syncBranchNowToGoogleDrive(
         });
         backupFileId = backupRes.driveFile.id;
         spreadsheetFileId = backupRes.spreadsheetFile?.id ?? null;
+
+        if (isNativeCapacitor() && backupRes.pkg) {
+          void saveBackupPackageToDeviceStorage(backupRes.pkg, { liveUpsert: true }).catch(() => {});
+        }
 
         // 3. Only now that live backup JSON + Google Sheets are safely uploaded,
         //    mark transactions/ledger synced, drain pending_uploads, and clear retry flag.

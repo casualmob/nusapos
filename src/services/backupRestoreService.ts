@@ -1152,14 +1152,14 @@ export async function restoreBackupPackage(
       return Number.isFinite(parsed) ? parsed : 0;
     };
 
-    const remoteDeletedAtByProductId = new Map<string, number>();
+    const deletedAtByProductId = new Map<string, number>();
     if (isMergeMode) {
-      for (const l of effectivePkg.payload.stock_ledger ?? []) {
+      for (const l of [...currentLedger, ...(effectivePkg.payload.stock_ledger ?? [])]) {
         if (l.mode === 'delete' && l.productId) {
           const pid = String(l.productId);
           const ts = getLedgerTimeMs(l);
-          const prev = remoteDeletedAtByProductId.get(pid) ?? -1;
-          if (ts > prev) remoteDeletedAtByProductId.set(pid, ts);
+          const prev = deletedAtByProductId.get(pid) ?? -1;
+          if (ts > prev) deletedAtByProductId.set(pid, ts);
         }
       }
     }
@@ -1190,21 +1190,20 @@ export async function restoreBackupPackage(
       stats.storesUpserted++;
     }
 
-    // 2. Restore Master Products (in merge_dedupe, never clobber newer local edits or unsynced pending products,
-    //    and propagate remote product deletions recorded in stock_ledger)
+    // 2. Restore Master Products (in merge_dedupe, never clobber newer local edits, pending deletes/edits,
+    //    and propagate both local & remote product deletions recorded in stock_ledger)
     for (const prod of effectivePkg.payload.products) {
       const pid = String(prod.id);
       if (isMergeMode) {
-        const deletedAt = remoteDeletedAtByProductId.get(pid);
+        if (pendingProductIds.has(pid)) {
+          continue;
+        }
+        const deletedAt = deletedAtByProductId.get(pid);
         if (deletedAt !== undefined && deletedAt >= (prod.updatedAt ?? 0)) {
           continue;
         }
         const localProd = localProductMap.get(pid);
-        if (
-          localProd &&
-          (pendingProductIds.has(pid) ||
-            (localProd.updatedAt ?? 0) > (prod.updatedAt ?? 0))
-        ) {
+        if (localProd && (localProd.updatedAt ?? 0) > (prod.updatedAt ?? 0)) {
           continue;
         }
       }
@@ -1212,8 +1211,8 @@ export async function restoreBackupPackage(
       stats.productsUpserted++;
     }
 
-    if (isMergeMode && remoteDeletedAtByProductId.size > 0) {
-      for (const [delPid, deletedAt] of remoteDeletedAtByProductId.entries()) {
+    if (isMergeMode && deletedAtByProductId.size > 0) {
+      for (const [delPid, deletedAt] of deletedAtByProductId.entries()) {
         if (pendingProductIds.has(delPid)) continue;
         const localProd = localProductMap.get(delPid);
         if (localProd && (localProd.updatedAt ?? 0) > deletedAt) continue;
@@ -1268,7 +1267,7 @@ export async function restoreBackupPackage(
     for (const inv of effectivePkg.payload.branch_inventory) {
       if (effectivePkg.scope === 'branch' && inv.branch_id !== effectivePkg.branchId) continue;
       if (isMergeMode) {
-        const delAt = remoteDeletedAtByProductId.get(String(inv.product_id));
+        const delAt = deletedAtByProductId.get(String(inv.product_id));
         if (delAt !== undefined && delAt >= (inv.updated_at ?? 0)) continue;
       }
       const key = buildBranchInventoryKey(inv.branch_id, inv.product_id);
@@ -1279,6 +1278,9 @@ export async function restoreBackupPackage(
       }
 
       const localInv = localInvMap.get(key);
+      if (!localInv && pendingProductIds.has(String(inv.product_id))) {
+        continue;
+      }
       const localOps = unsyncedLocalLedgerByInv.get(key) ?? [];
       const remoteOps = remoteUnseenLedgerByInv.get(key) ?? [];
       const hasLocalOverride = localOps.some(

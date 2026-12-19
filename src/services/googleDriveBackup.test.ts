@@ -2909,3 +2909,115 @@ test('GDRV-37: LAN Wi-Fi sync preserves simultaneous Kasir A + Kasir B deduction
   kasirB.close();
 });
 
+test('GDRV-38: Deleting a product on Device A is NEVER resurrected by pull-before-push during syncBranchNowToGoogleDrive', async () => {
+  const devA = await createSeededMultiBranchSqlite();
+  await devA.put('products', {
+    id: 'PRD-GONE-1',
+    name: 'Roti Bakar',
+    barcode: '7771',
+    category: 'Makanan',
+    price: 15000,
+    costPrice: 6000,
+    stock: 10,
+    storeId: 'store_pusat',
+    updatedAt: 1000,
+  });
+  await devA.put('branch_inventory', {
+    id: 'store_pusat::PRD-GONE-1',
+    branch_id: 'store_pusat',
+    product_id: 'PRD-GONE-1',
+    quantity: 10,
+    updated_at: 1000,
+    version: 1,
+  });
+
+  // Cloud initially holds the old backup containing PRD-GONE-1
+  const oldCloudPkg = await buildBackupPackage(devA, {
+    branchId: 'store_pusat',
+    scope: 'full_database',
+    reason: 'auto_sync',
+    createdByRole: 'admin',
+  });
+  let cloudBackupJson = JSON.stringify(oldCloudPkg);
+
+  const mockFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+    if (method === 'GET' && url.includes('/files?')) {
+      if (url.includes('folder')) {
+        return new Response(JSON.stringify({ files: [{ id: 'fld-1', name: 'NUSAPOS_Backups' }] }), { status: 200 });
+      }
+      return new Response(
+        JSON.stringify({
+          files: [
+            {
+              id: 'bkp-live-1',
+              name: 'nusapos_backup_full_store_pusat_LIVE.json',
+              mimeType: 'application/json',
+              modifiedTime: new Date(2000).toISOString(),
+              appProperties: {
+                nusaposBackup: 'true',
+                nusaposLiveBackup: 'true',
+                branchId: 'store_pusat',
+                scope: 'full_database',
+              },
+            },
+          ],
+        }),
+        { status: 200 }
+      );
+    }
+    if (method === 'GET' && url.includes('alt=media')) {
+      return new Response(cloudBackupJson, { status: 200 });
+    }
+    if ((method === 'POST' || method === 'PATCH') && url.includes('upload/drive/v3/files')) {
+      const raw = String(init?.body || '');
+      const parts = raw.split('\r\n\r\n');
+      const bodyPayload = (parts[2] || '').split('\r\n--')[0];
+      if (bodyPayload && bodyPayload.includes('nusapos-backup')) {
+        cloudBackupJson = bodyPayload;
+      }
+      return new Response(JSON.stringify({ id: 'bkp-live-1', name: 'nusapos_backup_full_store_pusat_LIVE.json' }), { status: 200 });
+    }
+    if (method === 'POST' && url.includes('googleapis.com/drive/v3/files')) {
+      return new Response(JSON.stringify({ id: 'fld-new', name: 'branch' }), { status: 200 });
+    }
+    return new Response('{}', { status: 200 });
+  };
+
+  // Now Admin deletes PRD-GONE-1 locally and syncs to Google Drive
+  const delRes = await devA.commitProductDeleteAtomic({
+    opId: 'OP-GONE-DEL',
+    productId: 'PRD-GONE-1',
+    branchId: 'store_pusat',
+    branchName: 'Pusat',
+    branchKey: 'pusat',
+    cashier: 'Admin',
+    terminalId: 'K01',
+  });
+  assert.equal(delRes.ok, true);
+
+  const syncRes = await syncBranchNowToGoogleDrive(devA, {
+    branchId: 'store_pusat',
+    deviceId: 'DEV-A',
+    role: 'admin',
+    accessToken: 'tok_a',
+    skipSpreadsheet: true,
+    fast: true,
+    isOnline: true,
+    paceDelayMs: 0,
+    settleDelayMs: 0,
+    driveOptions: { fetchImpl: mockFetch },
+  });
+  assert.equal(syncRes.ok, true);
+
+  // PRD-GONE-1 MUST stay deleted locally AND MUST be removed from the uploaded cloud backup JSON!
+  const localAfter = await devA.get<StoredProduct>('products', 'PRD-GONE-1');
+  assert.equal(localAfter, undefined);
+  const uploadedPkg = JSON.parse(cloudBackupJson) as NusaPosBackupPackage;
+  assert.equal(uploadedPkg.payload.products.some((p) => p.id === 'PRD-GONE-1'), false);
+  assert.equal(uploadedPkg.payload.branch_inventory.some((i) => i.product_id === 'PRD-GONE-1'), false);
+
+  devA.close();
+});
+
