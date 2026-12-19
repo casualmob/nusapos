@@ -82,7 +82,7 @@ public class NusaPosImagePickerPlugin extends Plugin {
         MainActivity mainActivity = (MainActivity) activity;
         mainActivity.runOnUiThread(() -> {
             try {
-                mainActivity.launchImagePicker("image/*", this::onImagePicked);
+                mainActivity.launchImagePicker("image/*", uri -> onImagePicked(uri, null));
             } catch (Exception e) {
                 PluginCall c = pendingCall;
                 pendingCall = null;
@@ -126,15 +126,18 @@ public class NusaPosImagePickerPlugin extends Plugin {
                 pendingCameraUri = photoUri;
                 mainActivity.launchCameraCapture(photoUri, success -> {
                     Uri captured = Boolean.TRUE.equals(success) ? pendingCameraUri : null;
+                    File fileToDelete = pendingCameraFile;
                     pendingCameraUri = null;
-                    onImagePicked(captured);
-                    if (pendingCameraFile != null) {
-                        //noinspection ResultOfMethodCallIgnored
-                        pendingCameraFile.delete();
-                        pendingCameraFile = null;
-                    }
+                    pendingCameraFile = null;
+                    onImagePicked(captured, fileToDelete);
                 });
             } catch (Exception e) {
+                if (pendingCameraFile != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    pendingCameraFile.delete();
+                    pendingCameraFile = null;
+                }
+                pendingCameraUri = null;
                 PluginCall c = pendingCall;
                 pendingCall = null;
                 if (c != null) {
@@ -144,12 +147,22 @@ public class NusaPosImagePickerPlugin extends Plugin {
         });
     }
 
-    private void onImagePicked(Uri uri) {
+    private void onImagePicked(Uri uri, File tempFileToDelete) {
         PluginCall call = pendingCall;
         pendingCall = null;
-        if (call == null) return;
+        if (call == null) {
+            if (tempFileToDelete != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFileToDelete.delete();
+            }
+            return;
+        }
 
         if (uri == null) {
+            if (tempFileToDelete != null) {
+                //noinspection ResultOfMethodCallIgnored
+                tempFileToDelete.delete();
+            }
             JSObject cancelled = new JSObject();
             cancelled.put("cancelled", true);
             call.resolve(cancelled);
@@ -265,6 +278,11 @@ public class NusaPosImagePickerPlugin extends Plugin {
                 call.resolve(ok);
             } catch (Exception e) {
                 call.reject("Gagal memuat gambar: " + (e.getMessage() != null ? e.getMessage() : "Coba pilih gambar JPG/PNG lain."));
+            } finally {
+                if (tempFileToDelete != null) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tempFileToDelete.delete();
+                }
             }
         });
     }

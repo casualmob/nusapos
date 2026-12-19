@@ -1501,6 +1501,8 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
             canvas.height = height;
             const ctx = canvas.getContext('2d');
             
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, width, height);
             ctx.imageSmoothingEnabled = false; // Agar tajam
             ctx.drawImage(img, 0, 0, width, height);
             
@@ -6656,24 +6658,95 @@ exportDashboard(type) {
                     if (typeof BluetoothPrinter !== 'undefined' && BluetoothPrinter.isConnected()) {
                         this.showToast('Mengirim label ke printer thermal...', 'info');
                         try {
-                            const printerData = await this.processImageForPrinter(base64, 384);
+                            const rawBarcode = String(product.barcode || '').trim();
+                            const storeTitle = String(this.state.storeName || 'NusaPOS').toUpperCase().slice(0, 32);
+                            const prodTitle = String(product.name || 'Produk').slice(0, 32);
+                            const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
+
+                            // 1. Render HANYA batang barcode ke kanvas compact 304x56px agar aman dari batas lebar 58mm & hemat daya baterai printer
+                            const barcodeCanvas = document.createElement('canvas');
+                            barcodeCanvas.width = 304;
+                            barcodeCanvas.height = 56;
+                            const bCtx = barcodeCanvas.getContext('2d');
+                            bCtx.fillStyle = '#ffffff';
+                            bCtx.fillRect(0, 0, barcodeCanvas.width, barcodeCanvas.height);
+
+                            const tmpImg = document.createElement('img');
+                            JsBarcode(tmpImg, rawBarcode, {
+                                format: 'CODE128',
+                                width: 2,
+                                height: 50,
+                                displayValue: false,
+                                margin: 2,
+                            });
+                            await new Promise((resolve, reject) => {
+                                const loadedImg = new Image();
+                                loadedImg.onload = () => {
+                                    const maxW = barcodeCanvas.width - 8;
+                                    const maxH = barcodeCanvas.height - 4;
+                                    let dw = loadedImg.width || maxW;
+                                    let dh = loadedImg.height || maxH;
+                                    if (dw > maxW || dh > maxH) {
+                                        const sc = Math.min(maxW / dw, maxH / dh);
+                                        dw = Math.max(1, Math.round(dw * sc));
+                                        dh = Math.max(1, Math.round(dh * sc));
+                                    }
+                                    const dx = Math.round((barcodeCanvas.width - dw) / 2);
+                                    const dy = Math.round((barcodeCanvas.height - dh) / 2);
+                                    bCtx.imageSmoothingEnabled = false;
+                                    bCtx.drawImage(loadedImg, dx, dy, dw, dh);
+                                    resolve();
+                                };
+                                loadedImg.onerror = () => reject(new Error('Gagal merender batang barcode'));
+                                loadedImg.src = tmpImg.src;
+                            });
+
+                            const barcodeDataUrl = barcodeCanvas.toDataURL('image/png');
+                            const printerData = await this.processImageForPrinter(barcodeDataUrl, 304);
                             const strips = Array.isArray(printerData?._escposStrips) && printerData._escposStrips.length > 0
                                 ? printerData._escposStrips
                                 : [printerData];
 
-                            // Reset printer + Rata Tengah (ESC @ + ESC a 1)
-                            let ok = await BluetoothPrinter.print(new Uint8Array([0x1B, 0x40, 0x1B, 0x61, 0x01]));
+                            // 2. Cetak header teks native ESC/POS (ringan, tajam, tidak membebani baterai printer)
+                            const headerCmds = [
+                                new Uint8Array(ESCPOS.INIT),
+                                new Uint8Array(ESCPOS.CENTER),
+                                new Uint8Array(ESCPOS.BOLD_ON),
+                                ESCPOS.encode(`${storeTitle}\n`),
+                                new Uint8Array(ESCPOS.BOLD_OFF),
+                                ESCPOS.encode(`${prodTitle}\n`),
+                            ];
+                            const headerLen = headerCmds.reduce((s, a) => s + a.length, 0);
+                            const headerMerged = new Uint8Array(headerLen);
+                            let hOff = 0;
+                            headerCmds.forEach((a) => { headerMerged.set(a, hOff); hOff += a.length; });
+
+                            let ok = await BluetoothPrinter.print(headerMerged);
                             if (ok) {
+                                await new Promise(r => setTimeout(r, 120));
                                 for (let i = 0; i < strips.length; i++) {
                                     ok = await BluetoothPrinter.print(strips[i]);
                                     if (!ok) break;
                                     if (i < strips.length - 1) {
-                                        await new Promise(r => setTimeout(r, 30));
+                                        await new Promise(r => setTimeout(r, 180));
                                     }
                                 }
                             }
                             if (ok) {
-                                ok = await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A, 0x1B, 0x40]));
+                                await new Promise(r => setTimeout(r, 120));
+                                const footerCmds = [
+                                    new Uint8Array(ESCPOS.CENTER),
+                                    ESCPOS.encode(`${rawBarcode}\n`),
+                                    new Uint8Array(ESCPOS.BOLD_ON),
+                                    ESCPOS.encode(`${priceLabel}\n`),
+                                    new Uint8Array(ESCPOS.BOLD_OFF),
+                                    ESCPOS.encode('\n\n\n'),
+                                ];
+                                const footerLen = footerCmds.reduce((s, a) => s + a.length, 0);
+                                const footerMerged = new Uint8Array(footerLen);
+                                let fOff = 0;
+                                footerCmds.forEach((a) => { footerMerged.set(a, fOff); fOff += a.length; });
+                                ok = await BluetoothPrinter.print(footerMerged);
                             }
 
                             if (ok) {
@@ -7232,6 +7305,7 @@ exportDashboard(type) {
             async pickProductMenuImage(source = 'gallery') {
                 const mode = source === 'camera' ? 'camera' : 'gallery';
                 const currentName = document.getElementById('input-prod-name')?.value || '';
+                const isNative = typeof googleDriveBridge.isNativePlatform === 'function' && googleDriveBridge.isNativePlatform();
                 if (typeof googleDriveBridge.nativeImagePicker?.pickImage === 'function') {
                     try {
                         const res = await googleDriveBridge.nativeImagePicker.pickImage({
@@ -7251,6 +7325,10 @@ exportDashboard(type) {
                         const msg = err?.message || String(err || '');
                         if (msg.toLowerCase().includes('izin kamera')) {
                             this.showToast(msg, 'warning');
+                            return;
+                        }
+                        if (isNative) {
+                            this.showToast(msg || 'Gagal mengambil foto dari perangkat.', 'error');
                             return;
                         }
                         console.warn('Native menu image picker fallback to file input:', err);
