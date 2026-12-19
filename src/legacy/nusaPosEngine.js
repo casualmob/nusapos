@@ -1477,9 +1477,9 @@ const BLE = {
             
             // GANTI FUNGSI processImageForPrinter DENGAN INI:
 async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk Inventory
-    return new Promise((resolve) => {
+    return new Promise((resolve, reject) => {
         const img = new Image();
-        img.src = base64;
+        img.onerror = () => reject(new Error('Gagal memuat gambar untuk dicetak'));
         img.onload = () => {
             const canvas = document.createElement('canvas');
             
@@ -1521,6 +1521,7 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
             result.set(data, header.length);
             resolve(result);
         };
+        img.src = base64;
     });
 },
 
@@ -6495,10 +6496,11 @@ exportDashboard(type) {
 
             // 1. FUNGSI UTAMA: GENERATE GAMBAR & BUKA MODAL
             printLabel(productId) {
-                const product = this.state.products.find(p => p.id == productId);
+                const product = (this.state.products || []).find(p => String(p.id) === String(productId));
                 if (!product) return;
-                
-                if (!product.barcode) {
+
+                const rawBarcode = String(product.barcode || '').trim();
+                if (!rawBarcode) {
                     return this.showToast("Produk ini belum punya kode barcode!", "error");
                 }
 
@@ -6519,44 +6521,61 @@ exportDashboard(type) {
 
                 // B. Header (Nama Toko)
                 ctx.font = 'bold 22px Arial';
-                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 35);
+                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 35, canvas.width - 24);
                 
                 // C. Nama Produk
                 ctx.font = '18px Arial';
-                let pName = product.name;
+                let pName = String(product.name || '');
                 if(pName.length > 25) pName = pName.substring(0, 25) + '...';
-                ctx.fillText(pName, canvas.width / 2, 60);
+                ctx.fillText(pName, canvas.width / 2, 60, canvas.width - 24);
 
                 // D. Generate Barcode ke Elemen Gambar Sementara
                 const imgBarcode = document.createElement('img');
-                JsBarcode(imgBarcode, product.barcode, {
-                    format: "CODE128",
-    width: 4,          // Lebar batang: 2 (Aman untuk data panjang). Jangan 3 atau 4 nanti kepotong.
-    height: 80,        // Tinggi barcode
-    displayValue: true,
-    fontSize: 20,
-    margin: 10
-                });
+                try {
+                    JsBarcode(imgBarcode, rawBarcode, {
+                        format: "CODE128",
+                        width: 2,          // Lebar batang: 2 (Aman untuk data panjang agar tidak terpotong)
+                        height: 80,        // Tinggi barcode
+                        displayValue: true,
+                        fontSize: 20,
+                        margin: 10
+                    });
+                } catch (err) {
+                    console.error('JsBarcode error:', err);
+                    return this.showToast("Format kode barcode tidak valid untuk CODE128.", "error");
+                }
 
-                // E. Gambar Barcode ke Canvas
+                // E. Gambar Barcode ke Canvas (auto-fit agar tidak pernah terpotong kiri/kanan)
                 const barcodeImage = new Image();
-                barcodeImage.src = imgBarcode.src;
-                
+                barcodeImage.onerror = () => {
+                    this.showToast("Gagal merender gambar barcode.", "error");
+                };
                 barcodeImage.onload = () => {
-                    // Posisi Barcode di tengah
-                    ctx.drawImage(barcodeImage, (canvas.width - barcodeImage.width) / 2, 70);
+                    const maxW = canvas.width - 16;
+                    const maxH = 122;
+                    let drawW = barcodeImage.width;
+                    let drawH = barcodeImage.height;
+                    if (drawW > maxW || drawH > maxH) {
+                        const scale = Math.min(maxW / drawW, maxH / drawH);
+                        drawW = Math.round(drawW * scale);
+                        drawH = Math.round(drawH * scale);
+                    }
+                    const drawX = Math.round((canvas.width - drawW) / 2);
+                    const drawY = 70 + Math.round((maxH - drawH) / 2);
+                    ctx.drawImage(barcodeImage, drawX, drawY, drawW, drawH);
 
                     // F. Footer (Harga)
                     ctx.font = 'bold 26px Arial';
-                    ctx.fillText(`Rp ${parseInt(product.price).toLocaleString('id-ID')}`, canvas.width / 2, 220);
+                    ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, 222, canvas.width - 24);
 
-                    // G. Simpan Hasil & Buka Modal
-                    const dataUrl = canvas.toDataURL('image/jpeg', 1.0); // Kualitas tinggi
+                    // G. Simpan Hasil (PNG agar garis barcode tetap tajam untuk printer thermal) & Buka Modal
+                    const dataUrl = canvas.toDataURL('image/png');
                     this.state.currentLabelImgData = dataUrl;
                     
                     document.getElementById('label-preview-img').src = dataUrl;
                     document.getElementById('modal-label-preview').classList.remove('hidden');
                 };
+                barcodeImage.src = imgBarcode.src;
             },
 
             // 2. PROCESS ACTION (PILIHAN USER)
@@ -6568,10 +6587,15 @@ exportDashboard(type) {
                 // --- OPSI A: DOWNLOAD GAMBAR ---
                 if (type === 'download') {
                     const cleanBase64 = base64.includes(',') ? base64.split(',')[1] : base64;
+                    const safeName = String(product.name || 'Produk')
+                        .replace(/[<>:"/\\|?*\x00-\x1f]/g, '')
+                        .trim()
+                        .replace(/\s+/g, '_') || 'Produk';
+                    const isPng = base64.startsWith('data:image/png');
                     try {
                         const res = await exportDeviceFile({
-                            filename: `Barcode_${product.name.replace(/\s+/g, '_')}.jpg`,
-                            mimeType: 'image/jpeg',
+                            filename: `Barcode_${safeName}.${isPng ? 'png' : 'jpg'}`,
+                            mimeType: isPng ? 'image/png' : 'image/jpeg',
                             base64Data: cleanBase64,
                             dialogTitle: 'Simpan / Bagikan Label Barcode',
                         });
@@ -6589,11 +6613,15 @@ exportDashboard(type) {
                             const printerData = await this.processImageForPrinter(base64);
                             
                             // Perintah ESC/POS
-                            await BluetoothPrinter.print(new Uint8Array([0x1B, 0x61, 0x01])); // Rata Tengah
-                            await BluetoothPrinter.print(printerData); // Data Gambar
-                            await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A])); // Feed Kertas
-                            
-                            this.showToast('Selesai dicetak', 'success');
+                            const okAlign = await BluetoothPrinter.print(new Uint8Array([0x1B, 0x61, 0x01])); // Rata Tengah
+                            const okImg = okAlign ? await BluetoothPrinter.print(printerData) : false; // Data Gambar
+                            const okFeed = okImg ? await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A])) : false; // Feed Kertas
+
+                            if (okAlign && okImg && okFeed) {
+                                this.showToast('Selesai dicetak', 'success');
+                            } else {
+                                this.showToast('Gagal mengirim label ke printer Bluetooth.', 'error');
+                            }
                         } catch (e) {
                             console.error(e);
                             this.showToast('Gagal cetak Bluetooth', 'error');
@@ -6608,6 +6636,11 @@ exportDashboard(type) {
                     const printArea = document.getElementById('print-area');
                     if (printArea) {
                         printArea.innerHTML = `<div style="display:flex;justify-content:center;align-items:center;padding:12px;"><img src="${base64}" style="width:100%;max-width:300px;border:1px dashed #ccc;"></div>`;
+                        const cleanupPrintArea = () => {
+                            printArea.innerHTML = '';
+                            window.removeEventListener('afterprint', cleanupPrintArea);
+                        };
+                        window.addEventListener('afterprint', cleanupPrintArea);
                         setTimeout(() => window.print(), 250);
                     }
                 }
