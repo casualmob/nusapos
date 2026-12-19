@@ -22,7 +22,7 @@ export interface LocalBackupWriteResult {
   message: string;
 }
 
-function isNativeCapacitor(): boolean {
+export function isNativeCapacitor(): boolean {
   try {
     return Capacitor.isNativePlatform();
   } catch {
