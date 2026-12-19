@@ -23,6 +23,9 @@ export interface Product {
   price: number;
   costPrice?: number;
   buyPrice?: number;
+  imageDriveFileId?: string;
+  imageDriveUrl?: string;
+  imageUpdatedAt?: number;
   stock: number | null; // null = unlimited
   storeId: string; // 'all' or branch store id
   version: number; // optimistic concurrency / sync revision

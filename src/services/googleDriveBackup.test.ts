@@ -34,6 +34,11 @@ import {
   verifyGoogleDriveAccess,
 } from './googleDriveService';
 import {
+  loadMenuImageCacheMap,
+  saveMenuImageToLocalCache,
+  syncMenuImagesWithGoogleDrive,
+} from './menuImageSyncService';
+import {
   computePacedSyncBatches,
   fetchAllBranchMonitorSnapshotsFromDrive,
   hasPendingFullDriveBackup,
@@ -2560,5 +2565,96 @@ test('GDRV-34: LAN Wi-Fi sync packet applies Kasir A stock deduction to Kasir B 
   assert.equal(resOther.applied, false);
 
   kasirB.close();
+});
+
+test('GDRV-28: syncMenuImagesWithGoogleDrive uploads local WebP to Drive, updates product Drive metadata, and downloads to Device B offline cache', async () => {
+  const devA = await createSeededMultiBranchSqlite();
+  const devB = await createSeededMultiBranchSqlite();
+
+  // Seed same product on Device A & Device B
+  const prodBase: StoredProduct = {
+    id: 'PRD-LATTE',
+    name: 'Kopi Latte',
+    barcode: '899123456',
+    category: 'Minuman',
+    price: 22000,
+    costPrice: 9000,
+    stock: 20,
+    storeId: 'all',
+    updatedAt: 1000,
+  };
+  await devA.put('products', prodBase);
+  await devB.put('products', prodBase);
+
+  const sampleWebpBytes = Uint8Array.from([0x52, 0x49, 0x46, 0x46, 0x10, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50]);
+  const sampleDataUrl = `data:image/webp;base64,${Buffer.from(sampleWebpBytes).toString('base64')}`;
+
+  await saveMenuImageToLocalCache(devA, 'PRD-LATTE', {
+    dataUrl: sampleDataUrl,
+    updatedAt: 2000,
+    pendingUpload: true,
+  });
+
+  // In-memory mock Google Drive server supporting folders + multipart WebP upload + alt=media download
+  const driveFiles = new Map<string, { id: string; name: string; mimeType: string; bytes?: Uint8Array; webViewLink?: string }>();
+  let nextSeq = 1;
+  const mockFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = String(input);
+    const method = (init?.method || 'GET').toUpperCase();
+
+    if (method === 'GET' && url.includes('/files?')) {
+      const folderMatch = Array.from(driveFiles.values()).find((f) => f.mimeType === 'application/vnd.google-apps.folder' && url.includes(encodeURIComponent(f.name)));
+      return new Response(JSON.stringify({ files: folderMatch ? [{ id: folderMatch.id, name: folderMatch.name }] : [] }), { status: 200 });
+    }
+    if (method === 'POST' && url.includes('googleapis.com/drive/v3/files')) {
+      const meta = JSON.parse(String(init?.body || '{}')) as { name: string; mimeType: string };
+      const id = `drv-folder-${nextSeq++}`;
+      driveFiles.set(id, { id, name: meta.name, mimeType: meta.mimeType });
+      return new Response(JSON.stringify({ id, name: meta.name }), { status: 200 });
+    }
+    if ((method === 'POST' || method === 'PATCH') && url.includes('upload/drive/v3/files')) {
+      const raw = String(init?.body || '');
+      const parts = raw.split('\r\n\r\n');
+      const b64Part = (parts[2] || '').split('\r\n--')[0].trim();
+      const bytes = Uint8Array.from(Buffer.from(b64Part, 'base64'));
+      const id = `drv-webp-${nextSeq++}`;
+      const webViewLink = `https://drive.google.com/file/d/${id}/view`;
+      driveFiles.set(id, { id, name: 'menu_PRD-LATTE.webp', mimeType: 'image/webp', bytes, webViewLink });
+      return new Response(JSON.stringify({ id, name: 'menu_PRD-LATTE.webp', webViewLink }), { status: 200 });
+    }
+    if (method === 'GET' && url.includes('alt=media')) {
+      const match = url.match(/\/files\/([^?]+)/);
+      const fid = match ? decodeURIComponent(match[1]) : '';
+      const file = driveFiles.get(fid);
+      if (!file || !file.bytes) return new Response('Not found', { status: 404 });
+      return new Response(file.bytes, { status: 200, headers: { 'Content-Type': 'image/webp' } });
+    }
+    return new Response('{}', { status: 200 });
+  };
+
+  // Device A syncs -> uploads WebP & updates product metadata
+  const resA = await syncMenuImagesWithGoogleDrive(devA, 'tok_a', { fetchImpl: mockFetch });
+  assert.equal(resA.uploaded, 1);
+  assert.equal(resA.failed, 0);
+
+  const prodAfterA = await devA.get<StoredProduct>('products', 'PRD-LATTE');
+  assert.ok(prodAfterA?.imageDriveFileId);
+  assert.ok(prodAfterA?.imageDriveUrl?.includes(prodAfterA.imageDriveFileId!));
+
+  const cacheA = await loadMenuImageCacheMap(devA);
+  assert.equal(cacheA['PRD-LATTE']?.pendingUpload, false);
+
+  // Device B receives lightweight product metadata (no base64 in backup JSON) and syncs -> downloads WebP into local offline cache
+  await devB.put('products', prodAfterA!);
+  const resB = await syncMenuImagesWithGoogleDrive(devB, 'tok_b', { fetchImpl: mockFetch });
+  assert.equal(resB.downloaded, 1);
+  assert.equal(resB.failed, 0);
+
+  const cacheB = await loadMenuImageCacheMap(devB);
+  assert.equal(cacheB['PRD-LATTE']?.dataUrl, sampleDataUrl);
+  assert.equal(cacheB['PRD-LATTE']?.pendingUpload, false);
+
+  devA.close();
+  devB.close();
 });
 

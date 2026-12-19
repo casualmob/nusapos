@@ -71,9 +71,15 @@ const NativeBluetoothPrinter = registerPlugin<{
 }>('NusaPosBluetoothPrinter');
 
 const NativeImagePicker = registerPlugin<{
-  pickImage: (opts?: { maxWidth?: number; quality?: number }) => Promise<{
+  pickImage: (opts?: {
+    maxWidth?: number;
+    quality?: number;
+    source?: 'gallery' | 'camera';
+    format?: 'jpeg' | 'webp';
+  }) => Promise<{
     cancelled: boolean;
     dataUrl?: string;
+    mimeType?: string;
     width?: number;
     height?: number;
   }>;

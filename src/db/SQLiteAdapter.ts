@@ -246,11 +246,20 @@ export class SQLiteAdapter implements DatabaseAdapter {
     }
     try {
       const productCols = await this.driver.query<{ name?: string }>('PRAGMA table_info(products)');
-      if (
-        productCols.length > 0 &&
-        !productCols.some((c) => String(c.name || '').toLowerCase() === 'cost_price')
-      ) {
-        await this.driver.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
+      if (productCols.length > 0) {
+        const prodColNames = new Set(productCols.map((c) => String(c.name || '').toLowerCase()));
+        if (!prodColNames.has('cost_price')) {
+          await this.driver.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
+        }
+        if (!prodColNames.has('image_drive_file_id')) {
+          await this.driver.execute('ALTER TABLE products ADD COLUMN image_drive_file_id TEXT NULL');
+        }
+        if (!prodColNames.has('image_drive_url')) {
+          await this.driver.execute('ALTER TABLE products ADD COLUMN image_drive_url TEXT NULL');
+        }
+        if (!prodColNames.has('image_updated_at')) {
+          await this.driver.execute('ALTER TABLE products ADD COLUMN image_updated_at INTEGER NULL');
+        }
       }
       const storeCols = await this.driver.query<{ name?: string }>('PRAGMA table_info(stores)');
       if (storeCols.length > 0) {
@@ -357,6 +366,9 @@ export class SQLiteAdapter implements DatabaseAdapter {
       category: String(r.category ?? 'Umum'),
       price: Number(r.price ?? 0),
       costPrice,
+      imageDriveFileId: r.image_drive_file_id == null ? undefined : String(r.image_drive_file_id),
+      imageDriveUrl: r.image_drive_url == null ? undefined : String(r.image_drive_url),
+      imageUpdatedAt: r.image_updated_at == null ? undefined : Number(r.image_updated_at),
       stock: normalizeStock(r.stock),
       storeId: String(r.store_id ?? 'all'),
       branch_id: r.branch_id == null ? undefined : String(r.branch_id),
@@ -600,14 +612,18 @@ export class SQLiteAdapter implements DatabaseAdapter {
         const costPrice = Number.isFinite(rawCost) && rawCost > 0 ? rawCost : 0;
         await this.driver.run(
           `INSERT INTO products (
-            id, name, barcode, category, price, cost_price, stock, store_id, branch_id, branch, version, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            id, name, barcode, category, price, cost_price, image_drive_file_id, image_drive_url, image_updated_at,
+            stock, store_id, branch_id, branch, version, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
             barcode = excluded.barcode,
             category = excluded.category,
             price = excluded.price,
             cost_price = excluded.cost_price,
+            image_drive_file_id = excluded.image_drive_file_id,
+            image_drive_url = excluded.image_drive_url,
+            image_updated_at = excluded.image_updated_at,
             stock = excluded.stock,
             store_id = excluded.store_id,
             branch_id = excluded.branch_id,
@@ -621,6 +637,9 @@ export class SQLiteAdapter implements DatabaseAdapter {
             String(p.category ?? 'Umum'),
             Number(p.price ?? 0),
             costPrice,
+            p.imageDriveFileId ?? null,
+            p.imageDriveUrl ?? null,
+            p.imageUpdatedAt ?? null,
             normalizeStock(p.stock),
             String(p.storeId ?? 'all'),
             p.branch_id ?? null,

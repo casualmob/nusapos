@@ -655,3 +655,181 @@ export async function deleteDriveBackupFile(
     options
   );
 }
+
+const MENU_IMAGES_FOLDER_NAME = 'menu_images';
+const WEBP_MIME = 'image/webp';
+
+function uint8ArrayToBase64(bytes: Uint8Array): string {
+  if (typeof Buffer !== 'undefined') {
+    return Buffer.from(bytes).toString('base64');
+  }
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Ensures the `menu_images` subfolder exists inside `NUSAPOS_Backups`.
+ */
+export async function ensureMenuImagesFolder(
+  accessToken: string,
+  rootFolderId: string,
+  options?: DriveClientOptions
+): Promise<string> {
+  const useCache = !options?.fetchImpl;
+  const cacheKey = `menu_images:${rootFolderId}`;
+  if (useCache && cachedFolderIds.has(cacheKey)) {
+    return cachedFolderIds.get(cacheKey)!;
+  }
+  const safeName = escapeDriveQueryValue(MENU_IMAGES_FOLDER_NAME);
+  const safeParent = escapeDriveQueryValue(rootFolderId);
+  const q = `mimeType='${FOLDER_MIME}' and name='${safeName}' and '${safeParent}' in parents and trashed=false`;
+  const searchRes = await driveFetch(
+    `${DRIVE_API_BASE}/files?q=${encodeURIComponent(q)}&fields=files(id,name)&pageSize=5`,
+    accessToken,
+    { method: 'GET' },
+    options
+  );
+  const searchData = (await searchRes.json()) as { files?: Array<{ id: string }> };
+  if (searchData.files && searchData.files.length > 0) {
+    if (useCache) cachedFolderIds.set(cacheKey, searchData.files[0].id);
+    return searchData.files[0].id;
+  }
+
+  const createRes = await driveFetch(
+    `${DRIVE_API_BASE}/files?fields=id,name`,
+    accessToken,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: MENU_IMAGES_FOLDER_NAME,
+        mimeType: FOLDER_MIME,
+        parents: [rootFolderId],
+        appProperties: { nusaposMenuImagesFolder: 'true' },
+      }),
+    },
+    options
+  );
+  const created = (await createRes.json()) as { id: string };
+  if (useCache) cachedFolderIds.set(cacheKey, created.id);
+  return created.id;
+}
+
+/**
+ * Uploads (or updates in-place) a lightweight WebP menu image to Google Drive.
+ */
+export async function uploadMenuImageWebpToDrive(
+  accessToken: string,
+  menuImagesFolderId: string,
+  params: { productId: string; dataUrl: string; existingFileId?: string },
+  options?: DriveClientOptions
+): Promise<{ fileId: string; webViewLink: string }> {
+  const safeProductId = String(params.productId || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_');
+  if (!safeProductId) throw new Error('Invalid productId for menu image upload');
+
+  const dataUrl = String(params.dataUrl || '').trim();
+  const commaIdx = dataUrl.indexOf(',');
+  const base64Payload = (commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl).replace(/\s+/g, '');
+  if (!base64Payload) throw new Error('Empty WebP image payload');
+
+  const fileName = `menu_${safeProductId}.webp`;
+  const boundary = `nusapos_webp_${Date.now().toString(36)}`;
+  const existingId = String(params.existingFileId || '').trim();
+
+  const buildBody = (includeParent: boolean) => {
+    const metadata: Record<string, unknown> = {
+      name: fileName,
+      mimeType: WEBP_MIME,
+      appProperties: {
+        nusaposMenuImage: 'true',
+        productId: safeProductId.slice(0, 64),
+      },
+    };
+    if (includeParent) {
+      metadata.parents = [menuImagesFolderId];
+    }
+    return [
+      `--${boundary}`,
+      'Content-Type: application/json; charset=UTF-8',
+      '',
+      JSON.stringify(metadata),
+      `--${boundary}`,
+      `Content-Type: ${WEBP_MIME}`,
+      'Content-Transfer-Encoding: base64',
+      '',
+      base64Payload,
+      `--${boundary}--`,
+    ].join('\r\n');
+  };
+
+  let res: Response;
+  if (existingId) {
+    try {
+      res = await driveFetch(
+        `${DRIVE_UPLOAD_BASE}/files/${encodeURIComponent(existingId)}?uploadType=multipart&fields=id,name,webViewLink`,
+        accessToken,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+          body: buildBody(false),
+        },
+        options
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('404')) throw err;
+      res = await driveFetch(
+        `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,webViewLink`,
+        accessToken,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+          body: buildBody(true),
+        },
+        options
+      );
+    }
+  } else {
+    res = await driveFetch(
+      `${DRIVE_UPLOAD_BASE}/files?uploadType=multipart&fields=id,name,webViewLink`,
+      accessToken,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+        body: buildBody(true),
+      },
+      options
+    );
+  }
+
+  const file = (await res.json()) as { id?: string; webViewLink?: string };
+  const fileId = String(file.id || existingId || '').trim();
+  if (!fileId) throw new Error('Drive did not return fileId for uploaded menu image');
+  const webViewLink =
+    String(file.webViewLink || '').trim() || `https://drive.google.com/file/d/${encodeURIComponent(fileId)}/view`;
+  return { fileId, webViewLink };
+}
+
+/**
+ * Downloads a WebP menu image from Google Drive and returns a base64 `data:image/webp;base64,...` URL
+ * so POS & Admin can cache and render it completely offline.
+ */
+export async function downloadDriveMenuImageAsDataUrl(
+  accessToken: string,
+  fileId: string,
+  options?: DriveClientOptions
+): Promise<string> {
+  const res = await driveFetch(
+    `${DRIVE_API_BASE}/files/${encodeURIComponent(fileId)}?alt=media`,
+    accessToken,
+    { method: 'GET' },
+    options
+  );
+  const buffer = await res.arrayBuffer();
+  const b64 = uint8ArrayToBase64(new Uint8Array(buffer));
+  return `data:${WEBP_MIME};base64,${b64}`;
+}

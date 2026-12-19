@@ -16,9 +16,11 @@ public class MainActivity extends BridgeActivity {
     private ActivityResultLauncher<Intent> googleAccountPickerLauncher;
     private ActivityResultLauncher<IntentSenderRequest> googleAuthConsentLauncher;
     private ActivityResultLauncher<String> imagePickerLauncher;
+    private ActivityResultLauncher<Uri> cameraCaptureLauncher;
     private ActivityResultCallback<ActivityResult> pendingAccountPickerCallback;
     private ActivityResultCallback<ActivityResult> pendingAuthConsentCallback;
     private ActivityResultCallback<Uri> pendingImagePickerCallback;
+    private ActivityResultCallback<Boolean> pendingCameraCaptureCallback;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,6 +61,17 @@ public class MainActivity extends BridgeActivity {
                 pendingImagePickerCallback = null;
                 if (cb != null) {
                     cb.onActivityResult(uri);
+                }
+            }
+        );
+
+        cameraCaptureLauncher = registerForActivityResult(
+            new ActivityResultContracts.TakePicture(),
+            success -> {
+                ActivityResultCallback<Boolean> cb = pendingCameraCaptureCallback;
+                pendingCameraCaptureCallback = null;
+                if (cb != null) {
+                    cb.onActivityResult(Boolean.TRUE.equals(success));
                 }
             }
         );
@@ -105,5 +118,13 @@ public class MainActivity extends BridgeActivity {
     ) {
         pendingImagePickerCallback = callback;
         imagePickerLauncher.launch(mimeType);
+    }
+
+    public void launchCameraCapture(
+        Uri outputUri,
+        ActivityResultCallback<Boolean> callback
+    ) {
+        pendingCameraCaptureCallback = callback;
+        cameraCaptureLauncher.launch(outputUri);
     }
 }

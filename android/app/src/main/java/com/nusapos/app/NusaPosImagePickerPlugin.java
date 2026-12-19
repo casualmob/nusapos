@@ -1,34 +1,51 @@
 package com.nusapos.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.net.Uri;
+import android.os.Build;
 import android.util.Base64;
+import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
+import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.InputStream;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Fast, memory-safe native Android image picker for App Logo, QRIS, and Receipt Logo.
- * Avoids WebView <input type="file"> hangs and OOM freezes when selecting high-res phone photos.
+ * Fast, memory-safe native Android image picker & camera capture for App Logo, QRIS, Receipt Logo, and Menu Photos.
+ * Supports automatic WebP conversion so menu photos remain tiny (~5-15 KB) and never bloat backups.
  */
-@CapacitorPlugin(name = "NusaPosImagePicker")
+@CapacitorPlugin(
+    name = "NusaPosImagePicker",
+    permissions = {
+        @Permission(alias = "camera", strings = { Manifest.permission.CAMERA })
+    }
+)
 public class NusaPosImagePickerPlugin extends Plugin {
 
     private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private PluginCall pendingCall = null;
     private int pendingMaxWidth = 360;
     private int pendingQuality = 78;
+    private String pendingFormat = "jpeg";
+    private File pendingCameraFile = null;
+    private Uri pendingCameraUri = null;
 
     @PluginMethod
     public void pickImage(PluginCall call) {
@@ -45,9 +62,22 @@ public class NusaPosImagePickerPlugin extends Plugin {
 
         int maxWidth = call.getInt("maxWidth", 360);
         int quality = call.getInt("quality", 78);
+        String source = call.getString("source", "gallery");
+        String format = call.getString("format", "jpeg");
+
         pendingMaxWidth = Math.max(120, Math.min(1024, maxWidth));
-        pendingQuality = Math.max(50, Math.min(95, quality));
+        pendingQuality = Math.max(40, Math.min(95, quality));
+        pendingFormat = "webp".equalsIgnoreCase(format) ? "webp" : "jpeg";
         pendingCall = call;
+
+        if ("camera".equalsIgnoreCase(source)) {
+            if (getPermissionState("camera") != PermissionState.GRANTED) {
+                requestPermissionForAlias("camera", call, "cameraPermissionCallback");
+                return;
+            }
+            launchCameraInternal();
+            return;
+        }
 
         MainActivity mainActivity = (MainActivity) activity;
         mainActivity.runOnUiThread(() -> {
@@ -58,6 +88,57 @@ public class NusaPosImagePickerPlugin extends Plugin {
                 pendingCall = null;
                 if (c != null) {
                     c.reject("Gagal membuka galeri HP: " + e.getMessage());
+                }
+            }
+        });
+    }
+
+    @PermissionCallback
+    private void cameraPermissionCallback(PluginCall call) {
+        if (getPermissionState("camera") == PermissionState.GRANTED) {
+            launchCameraInternal();
+        } else {
+            pendingCall = null;
+            call.reject("Izin kamera diperlukan untuk mengambil foto menu langsung.");
+        }
+    }
+
+    private void launchCameraInternal() {
+        Activity activity = getActivity();
+        if (!(activity instanceof MainActivity)) {
+            PluginCall c = pendingCall;
+            pendingCall = null;
+            if (c != null) c.reject("Activity utama NUSAPOS tidak siap.");
+            return;
+        }
+        MainActivity mainActivity = (MainActivity) activity;
+        mainActivity.runOnUiThread(() -> {
+            try {
+                File cacheDir = new File(mainActivity.getCacheDir(), "camera_menu");
+                if (!cacheDir.exists()) cacheDir.mkdirs();
+                File tempFile = File.createTempFile("menu_", ".jpg", cacheDir);
+                Uri photoUri = FileProvider.getUriForFile(
+                    mainActivity,
+                    mainActivity.getPackageName() + ".fileprovider",
+                    tempFile
+                );
+                pendingCameraFile = tempFile;
+                pendingCameraUri = photoUri;
+                mainActivity.launchCameraCapture(photoUri, success -> {
+                    Uri captured = Boolean.TRUE.equals(success) ? pendingCameraUri : null;
+                    pendingCameraUri = null;
+                    onImagePicked(captured);
+                    if (pendingCameraFile != null) {
+                        //noinspection ResultOfMethodCallIgnored
+                        pendingCameraFile.delete();
+                        pendingCameraFile = null;
+                    }
+                });
+            } catch (Exception e) {
+                PluginCall c = pendingCall;
+                pendingCall = null;
+                if (c != null) {
+                    c.reject("Gagal membuka kamera HP: " + e.getMessage());
                 }
             }
         });
@@ -77,6 +158,7 @@ public class NusaPosImagePickerPlugin extends Plugin {
 
         final int maxWidth = pendingMaxWidth;
         final int quality = pendingQuality;
+        final String format = pendingFormat;
         final ContentResolver resolver = getContext() != null ? getContext().getContentResolver() : null;
         if (resolver == null) {
             call.reject("Gagal membaca file gambar dari perangkat.");
@@ -117,6 +199,26 @@ public class NusaPosImagePickerPlugin extends Plugin {
                     throw new IllegalStateException("Gagal memproses gambar.");
                 }
 
+                // 2.5 Apply EXIF orientation if present (camera photos often have 90deg rotation tag)
+                try (InputStream exifIs = resolver.openInputStream(uri)) {
+                    if (exifIs != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                        ExifInterface exif = new ExifInterface(exifIs);
+                        int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+                        int rotDeg = 0;
+                        if (orientation == ExifInterface.ORIENTATION_ROTATE_90) rotDeg = 90;
+                        else if (orientation == ExifInterface.ORIENTATION_ROTATE_180) rotDeg = 180;
+                        else if (orientation == ExifInterface.ORIENTATION_ROTATE_270) rotDeg = 270;
+                        if (rotDeg != 0) {
+                            Matrix m = new Matrix();
+                            m.postRotate(rotDeg);
+                            Bitmap rotated = Bitmap.createBitmap(decoded, 0, 0, decoded.getWidth(), decoded.getHeight(), m, true);
+                            if (rotated != decoded) decoded.recycle();
+                            decoded = rotated;
+                        }
+                    }
+                } catch (Exception ignored) {
+                }
+
                 // 3. Scale cleanly to maxWidth
                 int targetW = decoded.getWidth();
                 int targetH = decoded.getHeight();
@@ -137,17 +239,27 @@ public class NusaPosImagePickerPlugin extends Plugin {
                 canvas.drawBitmap(scaled, 0f, 0f, null);
 
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
-                flattened.compress(Bitmap.CompressFormat.JPEG, quality, baos);
-                byte[] jpegBytes = baos.toByteArray();
+                boolean isWebp = "webp".equalsIgnoreCase(format);
+                if (isWebp) {
+                    Bitmap.CompressFormat webpFmt = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                        ? Bitmap.CompressFormat.WEBP_LOSSY
+                        : Bitmap.CompressFormat.WEBP;
+                    flattened.compress(webpFmt, quality, baos);
+                } else {
+                    flattened.compress(Bitmap.CompressFormat.JPEG, quality, baos);
+                }
+                byte[] outBytes = baos.toByteArray();
 
                 if (scaled != decoded) scaled.recycle();
                 decoded.recycle();
                 flattened.recycle();
 
-                String dataUrl = "data:image/jpeg;base64," + Base64.encodeToString(jpegBytes, Base64.NO_WRAP);
+                String mime = isWebp ? "image/webp" : "image/jpeg";
+                String dataUrl = "data:" + mime + ";base64," + Base64.encodeToString(outBytes, Base64.NO_WRAP);
                 JSObject ok = new JSObject();
                 ok.put("cancelled", false);
                 ok.put("dataUrl", dataUrl);
+                ok.put("mimeType", mime);
                 ok.put("width", targetW);
                 ok.put("height", targetH);
                 call.resolve(ok);

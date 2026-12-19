@@ -3,6 +3,11 @@
 // Preserves original UI, IndexedDB storage, Bluetooth ESC/POS printing, and external Google Apps Script sync.
 
 import { IndexedDBAdapter } from '../db/IndexedDBAdapter';
+import {
+  deleteMenuImageFromLocalCache,
+  loadMenuImageCacheMap,
+  saveMenuImageToLocalCache,
+} from '../services/menuImageSyncService';
 
 /** @param {Record<string, any>} [deps] */
 export function initOriginalNusaPos(deps = {}) {
@@ -1191,6 +1196,9 @@ const BLE = {
                     
                     // Load pending uploads
                     this.state.pendingUploads = await db.getAll('pending_uploads');
+
+                    // Load offline WebP menu image cache
+                    this.state.menuImageCache = await loadMenuImageCacheMap(db);
                     
                     // Auto-fix duplicate IDs
                     const seenIds = new Set();
@@ -3523,10 +3531,19 @@ async uploadPendingData(options = {}) {
                         this.state.transactions = allTxs.filter(matchesActiveBranch);
                         this.state.customers = allCusts.filter(matchesActiveBranch);
                         this.state.vouchers = allVouchs.filter(matchesActiveBranch);
+                        this.state.menuImageCache = await loadMenuImageCacheMap(db);
                         this.updateAppIdentity();
                         this.filterProducts();
                         this.renderCategories();
                         this.renderShiftUI();
+                    } catch {}
+                } else {
+                    try {
+                        this.state.menuImageCache = await loadMenuImageCacheMap(db);
+                        this.filterProducts();
+                        if (this.state.currentMode === 'admin' && this.state.adminTab === 'products') {
+                            this.renderProductsAdminTableOnly();
+                        }
                     } catch {}
                 }
 
@@ -6373,10 +6390,19 @@ exportDashboard(type) {
                         const stockDisplay = hasFiniteStock
                             ? `<button onclick="app.openQuickStockModal('${p.id}')" class="px-2.5 py-1 rounded-lg text-xs font-bold ${stockVal <= 0 ? 'bg-red-100 text-red-700' : (stockVal < 5 ? 'bg-amber-100 text-amber-700' : 'bg-emerald-50 text-emerald-700')} hover:opacity-80 transition" title="Input Stok Cepat">${stockVal} <i class="fa-solid fa-plus-minus ml-1 text-[10px]"></i></button>`
                             : `<button onclick="app.openQuickStockModal('${p.id}')" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-gray-100 text-gray-600 hover:bg-gray-200 transition" title="Atur Stok Terbatas">∞</button>`;
+                        const cachedMenuImg = (this.state.menuImageCache || {})[p.id]?.dataUrl || '';
+                        const adminThumbHtml = cachedMenuImg
+                            ? `<img src="${cachedMenuImg}" alt="${this.escapeHtml(p.name)}" class="w-9 h-9 rounded-lg object-cover border border-gray-200 shrink-0">`
+                            : `<div class="w-9 h-9 rounded-lg bg-blue-50 text-blue-600 font-bold text-xs flex items-center justify-center shrink-0">${this.getInitials(p.name)}</div>`;
                         return `<tr>
                             <td class="px-6 py-4">
-                                <div class="font-bold text-gray-800">${this.escapeHtml(p.name)}</div>
-                                <div class="text-xs text-gray-500 font-mono">${this.escapeHtml(p.barcode || '-')}</div>
+                                <div class="flex items-center gap-3">
+                                    ${adminThumbHtml}
+                                    <div class="min-w-0">
+                                        <div class="font-bold text-gray-800">${this.escapeHtml(p.name)}</div>
+                                        <div class="text-xs text-gray-500 font-mono">${this.escapeHtml(p.barcode || '-')}</div>
+                                    </div>
+                                </div>
                             </td>
                             <td class="px-6 py-4"><span class="bg-blue-50 text-blue-600 px-2 py-1 rounded text-xs font-bold">${this.escapeHtml(p.category)}</span></td>
                             <td class="px-6 py-4"><span class="px-2 py-1 rounded text-xs font-bold ${isAllBranches ? 'bg-gray-100 text-gray-600' : 'bg-indigo-50 text-indigo-700'}">${this.escapeHtml(branchName)}</span></td>
@@ -7059,6 +7085,7 @@ exportDashboard(type) {
             
            openProdModalAdmin(id = null, prefillBarcode = '') {
                 this.state.editingProductId = id;
+                this.state.pendingProductImageAction = null;
                 const title = document.getElementById('prod-form-title');
                 const iName = document.getElementById('input-prod-name');
                 const iBarcode = document.getElementById('input-prod-barcode'); 
@@ -7113,10 +7140,118 @@ exportDashboard(type) {
                 }
                 
                 this.toggleStockInput();
+                const existingCachedImg = id ? ((this.state.menuImageCache || {})[id]?.dataUrl || '') : '';
+                this.updateProductMenuImagePreview(existingCachedImg, iName.value);
                 document.getElementById('modal-product-form').classList.remove('hidden');
                 if (prefillBarcode) {
                     setTimeout(() => iName.focus(), 100);
                 }
+            },
+
+            updateProductMenuImagePreview(dataUrl, fallbackName = '') {
+                const previewEl = document.getElementById('prod-menu-image-preview');
+                const clearBtn = document.getElementById('btn-clear-prod-image');
+                if (previewEl) {
+                    if (dataUrl) {
+                        previewEl.innerHTML = `<img src="${dataUrl}" alt="Preview" class="w-full h-full object-cover">`;
+                    } else if (fallbackName) {
+                        previewEl.innerHTML = `<span>${this.getInitials(fallbackName)}</span>`;
+                    } else {
+                        previewEl.innerHTML = `<i class="fa-solid fa-image text-xl opacity-50"></i>`;
+                    }
+                }
+                if (clearBtn) {
+                    clearBtn.classList.toggle('hidden', !dataUrl);
+                }
+            },
+
+            convertImageDataUrlToWebp(sourceDataUrl, maxWidth = 280, quality = 0.72) {
+                return new Promise((resolve, reject) => {
+                    const img = new Image();
+                    img.onload = () => {
+                        let w = img.naturalWidth || img.width || maxWidth;
+                        let h = img.naturalHeight || img.height || maxWidth;
+                        if (w > maxWidth || h > maxWidth) {
+                            const ratio = Math.min(maxWidth / w, maxWidth / h);
+                            w = Math.max(1, Math.round(w * ratio));
+                            h = Math.max(1, Math.round(h * ratio));
+                        }
+                        const canvas = document.createElement('canvas');
+                        canvas.width = w;
+                        canvas.height = h;
+                        const ctx = canvas.getContext('2d');
+                        if (!ctx) {
+                            resolve(sourceDataUrl);
+                            return;
+                        }
+                        ctx.drawImage(img, 0, 0, w, h);
+                        const webp = canvas.toDataURL('image/webp', quality);
+                        resolve(webp && webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', quality));
+                    };
+                    img.onerror = () => reject(new Error('Gagal memproses gambar menu'));
+                    img.src = sourceDataUrl;
+                });
+            },
+
+            async pickProductMenuImage(source = 'gallery') {
+                const mode = source === 'camera' ? 'camera' : 'gallery';
+                const currentName = document.getElementById('input-prod-name')?.value || '';
+                if (typeof googleDriveBridge.nativeImagePicker?.pickImage === 'function') {
+                    try {
+                        const res = await googleDriveBridge.nativeImagePicker.pickImage({
+                            maxWidth: 280,
+                            quality: 72,
+                            source: mode,
+                            format: 'webp',
+                        });
+                        if (!res || res.cancelled || !res.dataUrl) return;
+                        const webpUrl = res.dataUrl.startsWith('data:image/webp')
+                            ? res.dataUrl
+                            : await this.convertImageDataUrlToWebp(res.dataUrl, 280, 0.72);
+                        this.state.pendingProductImageAction = { mode: 'set', dataUrl: webpUrl };
+                        this.updateProductMenuImagePreview(webpUrl, currentName);
+                        return;
+                    } catch (err) {
+                        const msg = err?.message || String(err || '');
+                        if (msg.toLowerCase().includes('izin kamera')) {
+                            this.showToast(msg, 'warning');
+                            return;
+                        }
+                        console.warn('Native menu image picker fallback to file input:', err);
+                    }
+                }
+
+                const input = document.getElementById('file-input-product-menu');
+                if (!input) return;
+                input.value = '';
+                if (mode === 'camera') {
+                    input.setAttribute('capture', 'environment');
+                } else {
+                    input.removeAttribute('capture');
+                }
+                input.onchange = (e) => {
+                    const file = e.target?.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = async (ev) => {
+                        try {
+                            const rawDataUrl = String(ev.target?.result || '');
+                            const webpUrl = await this.convertImageDataUrlToWebp(rawDataUrl, 280, 0.72);
+                            this.state.pendingProductImageAction = { mode: 'set', dataUrl: webpUrl };
+                            this.updateProductMenuImagePreview(webpUrl, currentName);
+                        } catch (err) {
+                            this.showToast(err?.message || 'Gagal mengonversi foto ke WebP', 'error');
+                        }
+                    };
+                    reader.readAsDataURL(file);
+                };
+                input.click();
+            },
+
+            clearProductMenuImage() {
+                this.state.pendingProductImageAction = { mode: 'clear' };
+                const currentName = document.getElementById('input-prod-name')?.value || '';
+                this.updateProductMenuImagePreview('', currentName);
             },
 
             // FUNGSI INI SUDAH BENAR
@@ -7198,6 +7333,23 @@ exportDashboard(type) {
 
                 // 5. Bentuk Objek Produk
                 const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
+                const existingProd = this.state.editingProductId
+                    ? this.state.products.find(x => String(x.id) === String(this.state.editingProductId))
+                    : null;
+                const imgAction = this.state.pendingProductImageAction;
+                const imageMeta = imgAction?.mode === 'clear'
+                    ? { imageDriveFileId: undefined, imageDriveUrl: undefined, imageUpdatedAt: Date.now() }
+                    : imgAction?.mode === 'set'
+                        ? {
+                            ...(existingProd?.imageDriveFileId ? { imageDriveFileId: existingProd.imageDriveFileId } : {}),
+                            ...(existingProd?.imageDriveUrl ? { imageDriveUrl: existingProd.imageDriveUrl } : {}),
+                            imageUpdatedAt: Date.now(),
+                        }
+                        : {
+                            ...(existingProd?.imageDriveFileId ? { imageDriveFileId: existingProd.imageDriveFileId } : {}),
+                            ...(existingProd?.imageDriveUrl ? { imageDriveUrl: existingProd.imageDriveUrl } : {}),
+                            ...(existingProd?.imageUpdatedAt ? { imageUpdatedAt: existingProd.imageUpdatedAt } : {}),
+                        };
                 const p = {
                     id: this.state.editingProductId || `PRD-${Date.now()}`,
                     name: name.trim(), 
@@ -7207,6 +7359,7 @@ exportDashboard(type) {
                     costPrice,
                     stock: finalStock,
                     storeId,
+                    ...imageMeta,
                     updatedAt: Date.now()
                 };
                 
@@ -7234,6 +7387,23 @@ exportDashboard(type) {
                     return;
                 }
                 const savedProd = saveRes.product;
+
+                // Persist WebP menu image to local offline cache & mark pending Drive upload
+                if (!this.state.menuImageCache) this.state.menuImageCache = {};
+                if (imgAction?.mode === 'set' && imgAction.dataUrl) {
+                    const cacheEntry = {
+                        dataUrl: imgAction.dataUrl,
+                        updatedAt: savedProd.imageUpdatedAt || Date.now(),
+                        pendingUpload: true,
+                        driveFileId: savedProd.imageDriveFileId,
+                    };
+                    await saveMenuImageToLocalCache(db, savedProd.id, cacheEntry);
+                    this.state.menuImageCache[savedProd.id] = cacheEntry;
+                } else if (imgAction?.mode === 'clear') {
+                    await deleteMenuImageFromLocalCache(db, savedProd.id);
+                    delete this.state.menuImageCache[savedProd.id];
+                }
+                this.state.pendingProductImageAction = null;
 
                 // 7. Update State Lokal setelah transaksi DB berhasil
                 if (this.state.editingProductId) {
@@ -8851,12 +9021,16 @@ renderProducts(productsToRender = this.state.products) {
                         
                     const iconBgClass = isOutOfStock ? 'bg-gray-100 text-gray-400' : 'bg-blue-50 text-blue-600 group-hover:bg-blue-600 group-hover:text-white';
 
+                    const cachedPosImg = (this.state.menuImageCache || {})[p.id]?.dataUrl || '';
+                    const posVisualHtml = cachedPosImg
+                        ? `<img src="${cachedPosImg}" alt="${this.escapeHtml(displayName)}" class="w-full h-full object-cover" loading="lazy">`
+                        : `${this.getInitials(displayName)}`;
                     return `
                     <div ${clickAction} class="${containerClass} p-3 landscape:p-2 rounded-2xl shadow-sm transition-all duration-300 border flex flex-col relative overflow-hidden h-full">
                         ${stockBadge}
                         
-                        <div class="w-full aspect-square rounded-xl ${iconBgClass} font-bold flex items-center justify-center text-xl landscape:text-lg mb-2 landscape:mb-1 transition-colors duration-300">
-                            ${this.getInitials(displayName)}
+                        <div class="w-full aspect-square rounded-xl overflow-hidden ${iconBgClass} font-bold flex items-center justify-center text-xl landscape:text-lg mb-2 landscape:mb-1 transition-colors duration-300">
+                            ${posVisualHtml}
                         </div>
                         
                         <div class="flex-1 flex flex-col min-w-0">

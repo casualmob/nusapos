@@ -29,6 +29,7 @@ import {
   getGoogleDriveLinkState,
   updateGoogleDriveLinkStatus,
 } from './googleAccountLinker';
+import { syncMenuImagesWithGoogleDrive } from './menuImageSyncService';
 
 const DRIVE_API_BASE = 'https://www.googleapis.com/drive/v3';
 const DRIVE_UPLOAD_BASE = 'https://www.googleapis.com/upload/drive/v3';
@@ -819,6 +820,11 @@ export async function syncBranchNowToGoogleDrive(
         mergedRemote = Boolean(pullRes.merged);
       }
 
+      // 1b. Sync pending WebP menu images & download missing/updated remote WebP thumbnails
+      await syncMenuImagesWithGoogleDrive(db, token, options.driveOptions).catch((err) => {
+        console.warn('[DriveSync] Menu image sync warning:', err);
+      });
+
       // 2. Push local unsynced batches + branch telemetry snapshot
       //    (In fast Admin stock-push mode, skip redundant branch_sync telemetry upload to prioritize instant branch live JSON fan-out)
       const skipTelemetryUpload = Boolean(options.fast && options.role === 'admin' && shouldUploadFullBackupAndSheet);
@@ -970,12 +976,18 @@ export async function pullBranchUpdatesFromGoogleDrive(
   }
 
   try {
-    return await pullAndMergeLatestFromDrive(db, token, {
+    const pullRes = await pullAndMergeLatestFromDrive(db, token, {
       role: options.role,
       branchId: options.branchId,
       preserveCurrentBranch: true,
       driveOptions: options.driveOptions,
     });
+    if (pullRes.ok) {
+      await syncMenuImagesWithGoogleDrive(db, token, options.driveOptions).catch((err) => {
+        console.warn('[DrivePull] Menu image sync warning:', err);
+      });
+    }
+    return pullRes;
   } catch (err) {
     if (err instanceof DriveApiError && (err.code === 'AUTH_EXPIRED' || err.code === 'AUTH_REVOKED')) {
       await updateGoogleDriveLinkStatus(

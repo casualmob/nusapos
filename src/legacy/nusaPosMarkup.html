@@ -817,6 +817,26 @@
                     </div>
                 </div>
 
+                <div class="bg-gray-50 border border-gray-200 rounded-xl p-3 flex items-center gap-3">
+                    <div id="prod-menu-image-preview" class="w-16 h-16 rounded-xl bg-blue-50 border border-blue-100 flex items-center justify-center overflow-hidden shrink-0 text-blue-600 font-bold text-lg">
+                        <i class="fa-solid fa-image text-xl opacity-50"></i>
+                    </div>
+                    <div class="flex-1 min-w-0">
+                        <label class="block text-xs font-bold text-gray-600 mb-1.5">Foto Menu <span class="text-[10px] font-normal text-gray-400">(Auto WebP)</span></label>
+                        <div class="flex flex-wrap gap-1.5">
+                            <button type="button" onclick="app.pickProductMenuImage('gallery')" class="px-2.5 py-1.5 bg-white border border-gray-200 hover:border-blue-400 hover:text-blue-600 rounded-lg text-[11px] font-bold text-gray-700 flex items-center gap-1 transition">
+                                <i class="fa-solid fa-images text-blue-500"></i> Galeri
+                            </button>
+                            <button type="button" onclick="app.pickProductMenuImage('camera')" class="px-2.5 py-1.5 bg-white border border-gray-200 hover:border-emerald-400 hover:text-emerald-600 rounded-lg text-[11px] font-bold text-gray-700 flex items-center gap-1 transition">
+                                <i class="fa-solid fa-camera text-emerald-500"></i> Kamera
+                            </button>
+                            <button type="button" id="btn-clear-prod-image" onclick="app.clearProductMenuImage()" class="hidden px-2.5 py-1.5 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg text-[11px] font-bold text-red-600 flex items-center gap-1 transition">
+                                <i class="fa-solid fa-trash"></i> Hapus
+                            </button>
+                        </div>
+                    </div>
+                    <input type="file" id="file-input-product-menu" accept="image/*" class="hidden">
+                </div>
                 <div>
                     <label class="block text-xs font-bold text-gray-500 mb-1">Nama Produk <span class="text-red-500">*</span></label>
                     <input type="text" id="input-prod-name" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
