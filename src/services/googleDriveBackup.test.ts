@@ -2746,7 +2746,7 @@ test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate
   assert.equal(restoreRes.ok, true);
 
   const devBDeletedProd = await devB.get<StoredProduct>('products', 'PRD-DEL-1');
-  assert.equal(devBDeletedProd, null);
+  assert.equal(devBDeletedProd, undefined);
 
   const devBInv = await devB.getProductsForBranch('store_pusat');
   assert.equal(devBInv.find((p) => p.id === 'PRD-DEL-1'), undefined);
