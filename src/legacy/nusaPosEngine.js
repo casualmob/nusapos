@@ -6658,97 +6658,45 @@ exportDashboard(type) {
                     if (typeof BluetoothPrinter !== 'undefined' && BluetoothPrinter.isConnected()) {
                         this.showToast('Mengirim label ke printer thermal...', 'info');
                         try {
-                            const rawBarcode = String(product.barcode || '').trim();
+                            const rawBarcode = String(product.barcode || '').trim().replace(/[^\x20-\x7E]/g, '');
+                            if (!rawBarcode) {
+                                return this.showToast('Kode barcode harus berupa karakter ASCII yang valid.', 'error');
+                            }
                             const storeTitle = String(this.state.storeName || 'NusaPOS').toUpperCase().slice(0, 32);
                             const prodTitle = String(product.name || 'Produk').slice(0, 32);
                             const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
 
-                            // 1. Render HANYA batang barcode ke kanvas compact 304x56px agar aman dari batas lebar 58mm & hemat daya baterai printer
-                            const barcodeCanvas = document.createElement('canvas');
-                            barcodeCanvas.width = 304;
-                            barcodeCanvas.height = 56;
-                            const bCtx = barcodeCanvas.getContext('2d');
-                            bCtx.fillStyle = '#ffffff';
-                            bCtx.fillRect(0, 0, barcodeCanvas.width, barcodeCanvas.height);
+                            // Gunakan 100% perintah Native ESC/POS Barcode (GS k CODE128) agar sangat ringan (~100 byte),
+                            // tidak membuat baterai printer drop/mati, dan tidak terpotong di kertas 58mm.
+                            const barcodeBytes = Array.from(ESCPOS.encode(rawBarcode));
+                            const barcodeModuleWidth = rawBarcode.length > 13 ? 0x01 : 0x02;
+                            const code128Payload = [0x7B, 0x42, ...barcodeBytes]; // {B + ASCII
 
-                            const tmpImg = document.createElement('img');
-                            JsBarcode(tmpImg, rawBarcode, {
-                                format: 'CODE128',
-                                width: 2,
-                                height: 50,
-                                displayValue: false,
-                                margin: 2,
-                            });
-                            await new Promise((resolve, reject) => {
-                                const loadedImg = new Image();
-                                loadedImg.onload = () => {
-                                    const maxW = barcodeCanvas.width - 8;
-                                    const maxH = barcodeCanvas.height - 4;
-                                    let dw = loadedImg.width || maxW;
-                                    let dh = loadedImg.height || maxH;
-                                    if (dw > maxW || dh > maxH) {
-                                        const sc = Math.min(maxW / dw, maxH / dh);
-                                        dw = Math.max(1, Math.round(dw * sc));
-                                        dh = Math.max(1, Math.round(dh * sc));
-                                    }
-                                    const dx = Math.round((barcodeCanvas.width - dw) / 2);
-                                    const dy = Math.round((barcodeCanvas.height - dh) / 2);
-                                    bCtx.imageSmoothingEnabled = false;
-                                    bCtx.drawImage(loadedImg, dx, dy, dw, dh);
-                                    resolve();
-                                };
-                                loadedImg.onerror = () => reject(new Error('Gagal merender batang barcode'));
-                                loadedImg.src = tmpImg.src;
-                            });
-
-                            const barcodeDataUrl = barcodeCanvas.toDataURL('image/png');
-                            const printerData = await this.processImageForPrinter(barcodeDataUrl, 304);
-                            const strips = Array.isArray(printerData?._escposStrips) && printerData._escposStrips.length > 0
-                                ? printerData._escposStrips
-                                : [printerData];
-
-                            // 2. Cetak header teks native ESC/POS (ringan, tajam, tidak membebani baterai printer)
-                            const headerCmds = [
+                            const cmds = [
                                 new Uint8Array(ESCPOS.INIT),
                                 new Uint8Array(ESCPOS.CENTER),
                                 new Uint8Array(ESCPOS.BOLD_ON),
                                 ESCPOS.encode(`${storeTitle}\n`),
                                 new Uint8Array(ESCPOS.BOLD_OFF),
                                 ESCPOS.encode(`${prodTitle}\n`),
+                                new Uint8Array([0x1D, 0x48, 0x02]), // GS H 2: angka di bawah barcode
+                                new Uint8Array([0x1D, 0x66, 0x00]), // GS f 0: Font A
+                                new Uint8Array([0x1D, 0x68, 0x48]), // GS h 72: tinggi barcode 72 dots (~9mm)
+                                new Uint8Array([0x1D, 0x77, barcodeModuleWidth]), // GS w: lebar batang aman 58mm
+                                new Uint8Array([0x1D, 0x6B, 0x49, code128Payload.length, ...code128Payload]), // GS k 73 (CODE128)
+                                new Uint8Array(ESCPOS.LF),
+                                new Uint8Array(ESCPOS.BOLD_ON),
+                                ESCPOS.encode(`${priceLabel}\n`),
+                                new Uint8Array(ESCPOS.BOLD_OFF),
+                                ESCPOS.encode('\n\n\n'),
                             ];
-                            const headerLen = headerCmds.reduce((s, a) => s + a.length, 0);
-                            const headerMerged = new Uint8Array(headerLen);
-                            let hOff = 0;
-                            headerCmds.forEach((a) => { headerMerged.set(a, hOff); hOff += a.length; });
 
-                            let ok = await BluetoothPrinter.print(headerMerged);
-                            if (ok) {
-                                await new Promise(r => setTimeout(r, 120));
-                                for (let i = 0; i < strips.length; i++) {
-                                    ok = await BluetoothPrinter.print(strips[i]);
-                                    if (!ok) break;
-                                    if (i < strips.length - 1) {
-                                        await new Promise(r => setTimeout(r, 180));
-                                    }
-                                }
-                            }
-                            if (ok) {
-                                await new Promise(r => setTimeout(r, 120));
-                                const footerCmds = [
-                                    new Uint8Array(ESCPOS.CENTER),
-                                    ESCPOS.encode(`${rawBarcode}\n`),
-                                    new Uint8Array(ESCPOS.BOLD_ON),
-                                    ESCPOS.encode(`${priceLabel}\n`),
-                                    new Uint8Array(ESCPOS.BOLD_OFF),
-                                    ESCPOS.encode('\n\n\n'),
-                                ];
-                                const footerLen = footerCmds.reduce((s, a) => s + a.length, 0);
-                                const footerMerged = new Uint8Array(footerLen);
-                                let fOff = 0;
-                                footerCmds.forEach((a) => { footerMerged.set(a, fOff); fOff += a.length; });
-                                ok = await BluetoothPrinter.print(footerMerged);
-                            }
+                            const totalLen = cmds.reduce((sum, a) => sum + a.length, 0);
+                            const merged = new Uint8Array(totalLen);
+                            let off = 0;
+                            cmds.forEach((a) => { merged.set(a, off); off += a.length; });
 
+                            const ok = await BluetoothPrinter.print(merged);
                             if (ok) {
                                 this.showToast('Label barcode selesai dicetak', 'success');
                             } else {
@@ -7569,13 +7517,14 @@ exportDashboard(type) {
             
             async delProdAdmin(id) {
                 this.showConfirm('Hapus produk?', async () => {
-                    this.setLoading(true, "Menghapus...");
                     const idx = this.state.products.findIndex(x => String(x.id) === String(id));
-                    if (idx > -1) {
-                        const product = this.state.products[idx];
-                        const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
-                        const activeBranchId = this.getActiveBranchId(product.storeId);
+                    if (idx === -1) return;
 
+                    const product = this.state.products[idx];
+                    const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
+                    const activeBranchId = this.getActiveBranchId(product.storeId);
+
+                    try {
                         if (typeof db.commitProductDeleteAtomic === 'function') {
                             const delRes = await db.commitProductDeleteAtomic({
                                 opId: this.generateId('OP-DEL'),
@@ -7589,32 +7538,12 @@ exportDashboard(type) {
                             });
                             if (!delRes.ok) {
                                 this.showToast(delRes.errorMessage || 'Gagal menghapus produk', 'error');
-                                this.setLoading(false);
                                 return;
                             }
-                            if (delRes.ok) {
-                                this.state.products.splice(idx, 1);
-                                this.state.processedOpIds = delRes.processedOpIds || this.state.processedOpIds;
-                                this.state.pendingUploads = await db.getAll('pending_uploads');
-                                this.updatePendingCount();
-                                if (this.isDeviceOnline()) {
-                                    if (API_URL) {
-                                        this.uploadPendingData();
-                                    } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                                        googleDriveBridge.scheduleDriveSync();
-                                    }
-                                }
-                                if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
-                                    googleDriveBridge.broadcastLanUpdate({
-                                        opId: this.generateId('OP-IMP-LAN'),
-                                        branchId: activeBranchId,
-                                        scope: 'all',
-                                        kind: 'product',
-                                        products: importRes.importedProducts,
-                                        branchInventory: importRes.createdInventory,
-                                    });
-                                }
-                            }
+                            this.state.products.splice(idx, 1);
+                            this.state.processedOpIds = delRes.processedOpIds || this.state.processedOpIds;
+                            this.state.pendingUploads = await db.getAll('pending_uploads');
+                            this.updatePendingCount();
                         } else {
                             this.state.products.splice(idx, 1);
                             await this.deleteProductFromDB(product.id);
@@ -7627,13 +7556,29 @@ exportDashboard(type) {
                             });
                         }
 
+                        await deleteMenuImageFromLocalCache(db, product.id).catch(() => {});
+                        if (this.state.menuImageCache) {
+                            delete this.state.menuImageCache[product.id];
+                        }
+
                         this.refreshCategoriesState(true);
+                        this.filterProducts();
+                        this.renderProductsAdminTableOnly();
                         broadcastStateChange('product_deleted', { id: product.id });
-                        this.showToast('Produk Dihapus'); 
+                        this.showToast('Produk dihapus (sinkronisasi berjalan di latar belakang)', 'success');
+
+                        // Jalankan sinkronisasi LAN & Google Drive di latar belakang agar tidak memblokir Admin
+                        if (this.isDeviceOnline()) {
+                            if (API_URL) {
+                                this.uploadPendingData();
+                            } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                                googleDriveBridge.scheduleDriveSync();
+                            }
+                        }
+                    } catch (err) {
+                        console.error('delProdAdmin error:', err);
+                        this.showToast(err?.message || 'Gagal menghapus produk', 'error');
                     }
-                    this.setLoading(false);
-                    // Refresh view
-                    this.switchAdminTab('products');
                 });
             },
 
