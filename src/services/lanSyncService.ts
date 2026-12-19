@@ -232,6 +232,30 @@ export async function applyIncomingLanSyncPacket(
       const localInv = localInvMap.get(key);
 
       if (localInv && (remoteInv.updated_at ?? 0) < (localInv.updated_at ?? 0)) {
+        // Even if local timestamp is newer (e.g. clock skew or concurrent sale), apply unseen delta from ledgerEntries
+        if (Array.isArray(packet.ledgerEntries) && localInv.quantity !== null) {
+          let unseenRemoteDelta = 0;
+          for (const entry of packet.ledgerEntries) {
+            if (!entry || !entry.id) continue;
+            const entryBid = entry.branch_id || entry.storeId;
+            if (entryBid !== remoteInv.branch_id || String(entry.productId) !== String(remoteInv.product_id)) continue;
+            if (entry.mode !== 'sale' && entry.mode !== 'add' && entry.mode !== 'cancel_restore') continue;
+            const existingLed = await db.get<StockLedgerEntry>('stock_ledger', entry.id);
+            if (!existingLed) {
+              unseenRemoteDelta += Number(entry.delta) || 0;
+            }
+          }
+          if (unseenRemoteDelta !== 0) {
+            await db.put('branch_inventory', {
+              ...localInv,
+              id: key,
+              quantity: Math.max(0, Number(localInv.quantity) + unseenRemoteDelta),
+              updated_at: Math.max(localInv.updated_at ?? 0, remoteInv.updated_at ?? 0),
+              version: Math.max(localInv.version ?? 1, remoteInv.version ?? 1) + 1,
+            });
+            updatedInventory++;
+          }
+        }
         continue;
       }
 
@@ -258,7 +282,7 @@ export async function applyIncomingLanSyncPacket(
 
   if (packet.transaction && packet.transaction.id) {
     const existingTx = await db.get<StoredTransaction>('transactions', packet.transaction.id);
-    if (!existingTx) {
+    if (!existingTx || (packet.kind === 'cancel' && existingTx.status !== packet.transaction.status)) {
       await db.put('transactions', packet.transaction);
       addedTransactions++;
     }

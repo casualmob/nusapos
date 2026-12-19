@@ -2756,3 +2756,156 @@ test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate
   devB.close();
 });
 
+test('GDRV-37: LAN Wi-Fi sync preserves simultaneous Kasir A + Kasir B deductions even under clock skew and propagates cancel updates', async () => {
+  const kasirB = await createSeededMultiBranchSqlite();
+  await kasirB.put('products', {
+    id: 'PRD-LAN-2',
+    name: 'Teh Tarik',
+    barcode: '8882',
+    category: 'Minuman',
+    price: 12000,
+    costPrice: 5000,
+    stock: 10,
+    storeId: 'store_pusat',
+    updatedAt: 1000,
+  });
+  // Kasir B already had a local sale at newer timestamp (5000) leaving stock = 9
+  await kasirB.put('branch_inventory', {
+    id: 'store_pusat::PRD-LAN-2',
+    branch_id: 'store_pusat',
+    product_id: 'PRD-LAN-2',
+    quantity: 9,
+    updated_at: 5000,
+    version: 2,
+  });
+  await kasirB.put('transactions', {
+    id: 'TRX-K1',
+    date: new Date(4000).toISOString(),
+    items: [],
+    subtotal: 24000,
+    discount: 0,
+    voucherDiscount: 0,
+    taxRate: 0,
+    tax: 0,
+    serviceRate: 0,
+    total: 24000,
+    payAmount: 24000,
+    change: 0,
+    method: 'cash',
+    customer: 'Guest',
+    cashier: 'Kasir A',
+    terminalId: 'K01',
+    shiftId: null,
+    branch: 'Pusat',
+    storeId: 'store_pusat',
+    branch_id: 'store_pusat',
+    status: 'completed',
+    synced: false,
+  });
+
+  // Kasir A sends a checkout packet with older timestamp (4000, clock skew) deducting 2 pcs
+  const skewCheckoutJson = JSON.stringify({
+    v: 1,
+    opId: 'OP-SKEW-1',
+    deviceId: 'DEV-KASIR-A',
+    branchId: 'store_pusat',
+    scope: 'branch',
+    kind: 'checkout',
+    sentAt: 4000,
+    branchInventory: [
+      {
+        id: 'store_pusat::PRD-LAN-2',
+        branch_id: 'store_pusat',
+        product_id: 'PRD-LAN-2',
+        quantity: 8,
+        updated_at: 4000,
+        version: 2,
+      },
+    ],
+    ledgerEntries: [
+      {
+        id: 'LED-SKEW-1',
+        opId: 'OP-SKEW-1',
+        productId: 'PRD-LAN-2',
+        productName: 'Teh Tarik',
+        delta: -2,
+        mode: 'sale',
+        previousStock: 10,
+        newStock: 8,
+        cashier: 'Kasir A',
+        terminalId: 'K01',
+        branch: 'Pusat',
+        storeId: 'store_pusat',
+        branch_id: 'store_pusat',
+        createdAt: new Date(4000).toISOString(),
+        synced: false,
+      },
+    ],
+  });
+
+  const skewRes = await applyIncomingLanSyncPacket(kasirB, skewCheckoutJson, {
+    activeBranchId: 'store_pusat',
+    localDeviceId: 'DEV-KASIR-B',
+  });
+  assert.equal(skewRes.applied, true);
+  assert.equal(skewRes.updatedInventory, 1);
+  const invAfterSkew = await kasirB.getBranchInventory({ branchId: 'store_pusat', productId: 'PRD-LAN-2' });
+  assert.equal(invAfterSkew[0]?.quantity, 7);
+
+  // Cancel packet updates existing TRX-K1 to cancelled and restores stock
+  const cancelJson = JSON.stringify({
+    v: 1,
+    opId: 'OP-CANCEL-LAN-1',
+    deviceId: 'DEV-KASIR-A',
+    branchId: 'store_pusat',
+    scope: 'branch',
+    kind: 'cancel',
+    sentAt: 6000,
+    branchInventory: [
+      {
+        id: 'store_pusat::PRD-LAN-2',
+        branch_id: 'store_pusat',
+        product_id: 'PRD-LAN-2',
+        quantity: 9,
+        updated_at: 6000,
+        version: 3,
+      },
+    ],
+    transaction: {
+      id: 'TRX-K1',
+      date: new Date(4000).toISOString(),
+      items: [],
+      subtotal: 24000,
+      discount: 0,
+      voucherDiscount: 0,
+      taxRate: 0,
+      tax: 0,
+      serviceRate: 0,
+      total: 24000,
+      payAmount: 24000,
+      change: 0,
+      method: 'cash',
+      customer: 'Guest',
+      cashier: 'Kasir A',
+      terminalId: 'K01',
+      shiftId: null,
+      branch: 'Pusat',
+      storeId: 'store_pusat',
+      branch_id: 'store_pusat',
+      status: 'cancelled',
+      synced: false,
+    },
+  });
+
+  const cancelRes = await applyIncomingLanSyncPacket(kasirB, cancelJson, {
+    activeBranchId: 'store_pusat',
+    localDeviceId: 'DEV-KASIR-B',
+  });
+  assert.equal(cancelRes.applied, true);
+  assert.equal(cancelRes.addedTransactions, 1);
+  const txAfterCancel = await kasirB.get<StoredTransaction>('transactions', 'TRX-K1');
+  assert.equal(txAfterCancel?.status, 'cancelled');
+
+  kasirB.close();
+});
+

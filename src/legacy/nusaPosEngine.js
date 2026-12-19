@@ -3487,7 +3487,7 @@ async uploadPendingData(options = {}) {
                     this.filterProducts();
                     this.renderHistory();
                     if (this.state.currentMode === 'admin' && this.state.adminTab === 'products') {
-                        this.renderProductsAdmin();
+                        this.renderProductsAdminTableOnly();
                     }
                 } catch {}
             },
@@ -7877,6 +7877,25 @@ exportDashboard(type) {
                             this.updatePendingCount();
                             this.filterProducts();
                             broadcastStateChange('transaction_cancel_updated', { txId: id, status: updatedTx.status });
+                            if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                                const cancelBranchId = cancelRes.branchId || activeBranchId;
+                                googleDriveBridge.broadcastLanUpdate({
+                                    opId: cancelRes.opId || this.generateId('OP-CNCL-LAN'),
+                                    branchId: cancelBranchId,
+                                    scope: 'branch',
+                                    kind: 'cancel',
+                                    branchInventory: cancelRes.restoredInventories || (cancelRes.restoredProducts || []).map(p => ({
+                                        id: `${cancelBranchId}::${p.id}`,
+                                        branch_id: cancelBranchId,
+                                        product_id: String(p.id),
+                                        quantity: p.stock ?? null,
+                                        updated_at: Date.now(),
+                                        version: Number(p.version || 1),
+                                    })),
+                                    transaction: updatedTx,
+                                    ledgerEntries: cancelRes.ledgerEntries,
+                                });
+                            }
 
                             if (this.isDeviceOnline()) {
                                 if (API_URL) {
