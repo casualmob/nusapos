@@ -2252,7 +2252,7 @@ test('GDRV-31: Native Android NusaPosImagePickerPlugin is registered and wired f
     path.resolve(process.cwd(), 'android/app/src/main/java/com/nusapos/app/NusaPosImagePickerPlugin.java'),
     'utf8'
   );
-  assert.match(pickerSrc, /@CapacitorPlugin\(name\s*=\s*"NusaPosImagePicker"\)/);
+  assert.match(pickerSrc, /@CapacitorPlugin\([\s\S]*?name\s*=\s*"NusaPosImagePicker"/);
   assert.match(pickerSrc, /public void pickImage/);
   assert.match(pickerSrc, /inSampleSize/);
 
@@ -2567,7 +2567,7 @@ test('GDRV-34: LAN Wi-Fi sync packet applies Kasir A stock deduction to Kasir B 
   kasirB.close();
 });
 
-test('GDRV-28: syncMenuImagesWithGoogleDrive uploads local WebP to Drive, updates product Drive metadata, and downloads to Device B offline cache', async () => {
+test('GDRV-35: syncMenuImagesWithGoogleDrive uploads local WebP to Drive, updates product Drive metadata, and downloads to Device B offline cache', async () => {
   const devA = await createSeededMultiBranchSqlite();
   const devB = await createSeededMultiBranchSqlite();
 

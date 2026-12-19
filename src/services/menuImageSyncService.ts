@@ -116,7 +116,7 @@ export async function syncMenuImagesWithGoogleDrive(
 
   const getMenuFolderId = async () => {
     if (menuImagesFolderId) return menuImagesFolderId;
-    const rootId = await ensureNusaPosRootFolder(token, driveOptions);
+    const rootId = await ensureNusaPosRootFolder(token, 'NUSAPOS_Backups', driveOptions);
     menuImagesFolderId = await ensureMenuImagesFolder(token, rootId, driveOptions);
     return menuImagesFolderId;
   };

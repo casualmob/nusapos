@@ -1522,11 +1522,31 @@ async processImageForPrinter(base64, targetWidth = 384) { // Default 384 untuk I
                 }
             }
             
-            // Perintah ESC/POS: GS v 0
-            const header = new Uint8Array([0x1D, 0x76, 0x30, 0, widthBytes & 0xFF, (widthBytes >> 8) & 0xFF, height & 0xFF, (height >> 8) & 0xFF]);
-            const result = new Uint8Array(header.length + data.length);
-            result.set(header);
-            result.set(data, header.length);
+            // Perintah ESC/POS: GS v 0 dipecah per strip 24 baris agar buffer printer thermal 58mm tidak overflow
+            const stripHeight = 24;
+            const chunks = [];
+            let totalLen = 0;
+            for (let yStart = 0; yStart < height; yStart += stripHeight) {
+                const curH = Math.min(stripHeight, height - yStart);
+                const header = new Uint8Array([
+                    0x1D, 0x76, 0x30, 0,
+                    widthBytes & 0xFF, (widthBytes >> 8) & 0xFF,
+                    curH & 0xFF, (curH >> 8) & 0xFF
+                ]);
+                const slice = data.subarray(yStart * widthBytes, (yStart + curH) * widthBytes);
+                const stripCmd = new Uint8Array(header.length + slice.length);
+                stripCmd.set(header, 0);
+                stripCmd.set(slice, header.length);
+                chunks.push(stripCmd);
+                totalLen += stripCmd.length;
+            }
+            const result = new Uint8Array(totalLen);
+            let offset = 0;
+            for (const c of chunks) {
+                result.set(c, offset);
+                offset += c.length;
+            }
+            result._escposStrips = chunks;
             resolve(result);
         };
         img.src = base64;
@@ -6634,26 +6654,42 @@ exportDashboard(type) {
                 // --- OPSI B: PRINT THERMAL (BLUETOOTH) ---
                 else if (type === 'thermal') {
                     if (typeof BluetoothPrinter !== 'undefined' && BluetoothPrinter.isConnected()) {
-                        this.showToast('Mengirim ke printer...', 'info');
+                        this.showToast('Mengirim label ke printer thermal...', 'info');
                         try {
-                            const printerData = await this.processImageForPrinter(base64);
-                            
-                            // Perintah ESC/POS
-                            const okAlign = await BluetoothPrinter.print(new Uint8Array([0x1B, 0x61, 0x01])); // Rata Tengah
-                            const okImg = okAlign ? await BluetoothPrinter.print(printerData) : false; // Data Gambar
-                            const okFeed = okImg ? await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A])) : false; // Feed Kertas
+                            const printerData = await this.processImageForPrinter(base64, 384);
+                            const strips = Array.isArray(printerData?._escposStrips) && printerData._escposStrips.length > 0
+                                ? printerData._escposStrips
+                                : [printerData];
 
-                            if (okAlign && okImg && okFeed) {
-                                this.showToast('Selesai dicetak', 'success');
+                            // Reset printer + Rata Tengah (ESC @ + ESC a 1)
+                            let ok = await BluetoothPrinter.print(new Uint8Array([0x1B, 0x40, 0x1B, 0x61, 0x01]));
+                            if (ok) {
+                                for (let i = 0; i < strips.length; i++) {
+                                    ok = await BluetoothPrinter.print(strips[i]);
+                                    if (!ok) break;
+                                    if (i < strips.length - 1) {
+                                        await new Promise(r => setTimeout(r, 30));
+                                    }
+                                }
+                            }
+                            if (ok) {
+                                ok = await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A, 0x1B, 0x40]));
+                            }
+
+                            if (ok) {
+                                this.showToast('Label barcode selesai dicetak', 'success');
                             } else {
                                 this.showToast('Gagal mengirim label ke printer Bluetooth.', 'error');
                             }
                         } catch (e) {
                             console.error(e);
-                            this.showToast('Gagal cetak Bluetooth', 'error');
+                            this.showToast('Gagal cetak Bluetooth: ' + (e?.message || 'Coba hubungkan ulang printer'), 'error');
                         }
                     } else {
-                        this.showToast('Bluetooth belum terhubung! Cek Settings.', 'error');
+                        this.showToast('Printer Bluetooth belum terhubung. Hubungkan printer terlebih dahulu.', 'warning');
+                        if (typeof this.openBluetoothModal === 'function') {
+                            this.openBluetoothModal();
+                        }
                     }
                 } 
                 
