@@ -1145,6 +1145,18 @@ export async function restoreBackupPackage(
       }
     }
 
+    const remoteDeletedAtByProductId = new Map<string, number>();
+    if (isMergeMode) {
+      for (const l of effectivePkg.payload.stock_ledger ?? []) {
+        if (l.mode === 'delete' && l.productId) {
+          const pid = String(l.productId);
+          const ts = Number(l.timestamp || 0);
+          const prev = remoteDeletedAtByProductId.get(pid) ?? -1;
+          if (ts > prev) remoteDeletedAtByProductId.set(pid, ts);
+        }
+      }
+    }
+
     // 1. Restore Stores (preserving existing local passwordHash/Salt/offlineVerifier so auth is never broken!)
     for (const store of effectivePkg.payload.stores) {
       const bid = getStoreBranchId(store);
@@ -1171,13 +1183,19 @@ export async function restoreBackupPackage(
       stats.storesUpserted++;
     }
 
-    // 2. Restore Master Products (in merge_dedupe, never clobber newer local edits or unsynced pending products)
+    // 2. Restore Master Products (in merge_dedupe, never clobber newer local edits or unsynced pending products,
+    //    and propagate remote product deletions recorded in stock_ledger)
     for (const prod of effectivePkg.payload.products) {
+      const pid = String(prod.id);
       if (isMergeMode) {
-        const localProd = localProductMap.get(String(prod.id));
+        const deletedAt = remoteDeletedAtByProductId.get(pid);
+        if (deletedAt !== undefined && deletedAt >= (prod.updatedAt ?? 0)) {
+          continue;
+        }
+        const localProd = localProductMap.get(pid);
         if (
           localProd &&
-          (pendingProductIds.has(String(prod.id)) ||
+          (pendingProductIds.has(pid) ||
             (localProd.updatedAt ?? 0) > (prod.updatedAt ?? 0))
         ) {
           continue;
@@ -1185,6 +1203,23 @@ export async function restoreBackupPackage(
       }
       await db.put('products', prod);
       stats.productsUpserted++;
+    }
+
+    if (isMergeMode && remoteDeletedAtByProductId.size > 0) {
+      for (const [delPid, deletedAt] of remoteDeletedAtByProductId.entries()) {
+        if (pendingProductIds.has(delPid)) continue;
+        const localProd = localProductMap.get(delPid);
+        if (localProd && (localProd.updatedAt ?? 0) > deletedAt) continue;
+        if (localProd) {
+          await db.delete('products', delPid);
+        }
+        for (const inv of currentBranchInv) {
+          if (String(inv.product_id) === delPid) {
+            const key = inv.id || buildBranchInventoryKey(inv.branch_id, inv.product_id);
+            await db.delete('branch_inventory', key);
+          }
+        }
+      }
     }
 
     // 3. Restore Branch Inventory (strictly scoped to effectivePkg.branchId for branch backups;
@@ -1225,6 +1260,10 @@ export async function restoreBackupPackage(
 
     for (const inv of effectivePkg.payload.branch_inventory) {
       if (effectivePkg.scope === 'branch' && inv.branch_id !== effectivePkg.branchId) continue;
+      if (isMergeMode) {
+        const delAt = remoteDeletedAtByProductId.get(String(inv.product_id));
+        if (delAt !== undefined && delAt >= (inv.updated_at ?? 0)) continue;
+      }
       const key = buildBranchInventoryKey(inv.branch_id, inv.product_id);
       if (!isMergeMode) {
         await db.put('branch_inventory', { ...inv, id: key });
@@ -1245,8 +1284,18 @@ export async function restoreBackupPackage(
         }
       }
 
+      let latestRemoteOverrideTs = 0;
+      for (const rl of remoteOps) {
+        if (rl.mode === 'set' || rl.mode === 'unlimited') {
+          latestRemoteOverrideTs = Math.max(latestRemoteOverrideTs, Number(rl.timestamp || 0));
+        }
+      }
+
       const localUnsyncedDelta = localOps.reduce((sum, l) => {
-        if (l.mode === 'sale' || l.mode === 'add' || l.mode === 'cancel_restore') {
+        if (
+          (l.mode === 'sale' || l.mode === 'add' || l.mode === 'cancel_restore') &&
+          Number(l.timestamp || 0) >= latestRemoteOverrideTs
+        ) {
           return sum + (Number(l.delta) || 0);
         }
         return sum;

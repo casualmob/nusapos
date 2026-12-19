@@ -6499,8 +6499,18 @@ exportDashboard(type) {
                     if (this.isDeviceOnline()) {
                         if (API_URL) {
                             this.uploadPendingData();
-                        } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                            googleDriveBridge.scheduleDriveSync();
+                        } else {
+                            if (typeof googleDriveBridge.syncNow === 'function') {
+                                void googleDriveBridge.syncNow({
+                                    silent: true,
+                                    allowInteractiveAuth: false,
+                                    skipSpreadsheet: true,
+                                    fast: true,
+                                }).catch(() => {});
+                            }
+                            if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                                googleDriveBridge.scheduleDriveSync();
+                            }
                         }
                     }
                     if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
@@ -7180,8 +7190,18 @@ exportDashboard(type) {
                     if (this.isDeviceOnline()) {
                         if (API_URL) {
                             this.uploadPendingData();
-                        } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                            googleDriveBridge.scheduleDriveSync();
+                        } else {
+                            if (typeof googleDriveBridge.syncNow === 'function') {
+                                void googleDriveBridge.syncNow({
+                                    silent: true,
+                                    allowInteractiveAuth: false,
+                                    skipSpreadsheet: true,
+                                    fast: true,
+                                }).catch(() => {});
+                            }
+                            if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                                googleDriveBridge.scheduleDriveSync();
+                            }
                         }
                     }
                     if (this.state.currentMode === 'admin') {
@@ -10735,8 +10755,18 @@ showToast(message, type = 'info') {
                     if (this.isDeviceOnline()) {
                         if (API_URL) {
                             this.uploadPendingData();
-                        } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                            googleDriveBridge.scheduleDriveSync();
+                        } else {
+                            if (typeof googleDriveBridge.syncNow === 'function') {
+                                void googleDriveBridge.syncNow({
+                                    silent: true,
+                                    allowInteractiveAuth: false,
+                                    skipSpreadsheet: true,
+                                    fast: true,
+                                }).catch(() => {});
+                            }
+                            if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                                googleDriveBridge.scheduleDriveSync();
+                            }
                         }
                     }
                     if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {

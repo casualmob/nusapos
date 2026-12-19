@@ -2658,3 +2658,101 @@ test('GDRV-35: syncMenuImagesWithGoogleDrive uploads local WebP to Drive, update
   devB.close();
 });
 
+test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate cleanly to Device B via Google Drive merge_dedupe', async () => {
+  const devA = await createSeededMultiBranchSqlite();
+  const devB = await createSeededMultiBranchSqlite();
+
+  const p1: StoredProduct = {
+    id: 'PRD-DEL-1',
+    name: 'Es Teh',
+    barcode: '111',
+    category: 'Minuman',
+    price: 5000,
+    costPrice: 2000,
+    stock: 20,
+    storeId: 'all',
+    updatedAt: 1000,
+  };
+  const p2: StoredProduct = {
+    id: 'PRD-SET-1',
+    name: 'Kopi Susu',
+    barcode: '222',
+    category: 'Minuman',
+    price: 15000,
+    costPrice: 7000,
+    stock: 20,
+    storeId: 'all',
+    updatedAt: 1000,
+  };
+  for (const d of [devA, devB]) {
+    await d.put('products', p1);
+    await d.put('products', p2);
+    await d.put('branch_inventory', {
+      id: 'store_pusat::PRD-DEL-1',
+      branch_id: 'store_pusat',
+      product_id: 'PRD-DEL-1',
+      quantity: 20,
+      updated_at: 1000,
+      version: 1,
+    });
+    await d.put('branch_inventory', {
+      id: 'store_pusat::PRD-SET-1',
+      branch_id: 'store_pusat',
+      product_id: 'PRD-SET-1',
+      quantity: 20,
+      updated_at: 1000,
+      version: 1,
+    });
+  }
+
+  // Device A deletes PRD-DEL-1 and forces PRD-SET-1 stock to 3
+  const delRes = await devA.commitProductDeleteAtomic({
+    opId: 'OP-DEL-A',
+    productId: 'PRD-DEL-1',
+    branchId: 'store_pusat',
+    branchName: 'Pusat',
+    branchKey: 'pusat',
+    cashier: 'Admin',
+    terminalId: 'K01',
+  });
+  assert.equal(delRes.ok, true);
+
+  const setRes = await devA.commitStockMutationAtomic({
+    opId: 'OP-SET-A',
+    productId: 'PRD-SET-1',
+    mode: 'set',
+    qty: 3,
+    branchId: 'store_pusat',
+    branchName: 'Pusat',
+    branchKey: 'pusat',
+    cashier: 'Admin',
+    terminalId: 'K01',
+  });
+  assert.equal(setRes.ok, true);
+
+  const pkgFromA = await buildBackupPackage(devA, {
+    branchId: 'store_pusat',
+    scope: 'full_database',
+    reason: 'auto_sync',
+    createdByRole: 'admin',
+  });
+
+  // Device B (on a different network) pulls and merges backup from Device A
+  const restoreRes = await restoreBackupPackage(devB, pkgFromA, {
+    accessContext: { sessionRole: 'admin', sessionBranchId: 'store_pusat' },
+    mode: 'merge_dedupe',
+    skipPreRestoreBackup: true,
+  });
+  assert.equal(restoreRes.ok, true);
+
+  const devBDeletedProd = await devB.get<StoredProduct>('products', 'PRD-DEL-1');
+  assert.equal(devBDeletedProd, null);
+
+  const devBInv = await devB.getProductsForBranch('store_pusat');
+  assert.equal(devBInv.find((p) => p.id === 'PRD-DEL-1'), undefined);
+  assert.equal(devBInv.find((p) => p.id === 'PRD-SET-1')?.stock, 3);
+
+  devA.close();
+  devB.close();
+});
+
