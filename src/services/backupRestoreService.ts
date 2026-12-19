@@ -1145,12 +1145,19 @@ export async function restoreBackupPackage(
       }
     }
 
+    const getLedgerTimeMs = (l: Partial<StockLedgerEntry> & { timestamp?: number; createdAt?: string }): number => {
+      const rawTs = Number(l.timestamp || 0);
+      if (Number.isFinite(rawTs) && rawTs > 0) return rawTs;
+      const parsed = l.createdAt ? Date.parse(l.createdAt) : 0;
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+
     const remoteDeletedAtByProductId = new Map<string, number>();
     if (isMergeMode) {
       for (const l of effectivePkg.payload.stock_ledger ?? []) {
         if (l.mode === 'delete' && l.productId) {
           const pid = String(l.productId);
-          const ts = Number(l.timestamp || 0);
+          const ts = getLedgerTimeMs(l);
           const prev = remoteDeletedAtByProductId.get(pid) ?? -1;
           if (ts > prev) remoteDeletedAtByProductId.set(pid, ts);
         }
@@ -1287,14 +1294,14 @@ export async function restoreBackupPackage(
       let latestRemoteOverrideTs = 0;
       for (const rl of remoteOps) {
         if (rl.mode === 'set' || rl.mode === 'unlimited') {
-          latestRemoteOverrideTs = Math.max(latestRemoteOverrideTs, Number(rl.timestamp || 0));
+          latestRemoteOverrideTs = Math.max(latestRemoteOverrideTs, getLedgerTimeMs(rl));
         }
       }
 
       const localUnsyncedDelta = localOps.reduce((sum, l) => {
         if (
           (l.mode === 'sale' || l.mode === 'add' || l.mode === 'cancel_restore') &&
-          Number(l.timestamp || 0) >= latestRemoteOverrideTs
+          getLedgerTimeMs(l) >= latestRemoteOverrideTs
         ) {
           return sum + (Number(l.delta) || 0);
         }
