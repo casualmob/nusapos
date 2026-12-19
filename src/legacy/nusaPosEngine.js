@@ -3181,6 +3181,12 @@ async uploadPendingData(options = {}) {
                         if (lockStatus.blocked) {
                             return showLoginError(`Terlalu banyak percobaan login offline. Coba lagi dalam ${lockStatus.retryAfterSec} detik.`);
                         }
+                        try {
+                            const freshStores = await db.getAll('stores');
+                            if (Array.isArray(freshStores) && freshStores.length > 0) {
+                                this.state.stores = freshStores;
+                            }
+                        } catch {}
                         const candidate = this.state.stores.find(
                             s => s.active !== false && String(s.username || '').trim().toLowerCase() === username
                         );
@@ -3188,12 +3194,21 @@ async uploadPendingData(options = {}) {
                             await recordOfflineLockFailure(offlineScope);
                             return showLoginError('Akun cabang tidak ditemukan atau belum pernah login online di perangkat ini');
                         }
+                        const candidateBranchId = candidate.branch_id || candidate.id;
                         const expectedDomain = typeof authClient.buildCashierOfflineDomain === 'function'
                             ? authClient.buildCashierOfflineDomain(candidate.id, deviceId)
                             : `offline:cashier:${candidate.id}:${deviceId}`;
+                        const altDomain = candidateBranchId !== candidate.id
+                            ? (typeof authClient.buildCashierOfflineDomain === 'function'
+                                ? authClient.buildCashierOfflineDomain(candidateBranchId, deviceId)
+                                : `offline:cashier:${candidateBranchId}:${deviceId}`)
+                            : null;
                         let check = (candidate.offlineVerifier && typeof authClient.verifyOfflineVerifier === 'function')
                             ? await authClient.verifyOfflineVerifier(password, candidate.offlineVerifier, expectedDomain)
                             : { ok: false, reason: 'MISSING' };
+                        if (!check.ok && check.reason === 'DOMAIN_MISMATCH' && altDomain && typeof authClient.verifyOfflineVerifier === 'function') {
+                            check = await authClient.verifyOfflineVerifier(password, candidate.offlineVerifier, altDomain);
+                        }
 
                         // Jika verifier lokal belum ada / mismatch (misal baru restore Google Drive di perangkat baru),
                         // verifikasi memakai portable workspaceVerifier yang terikat email owner, lalu buat verifier lokal perangkat ini.
@@ -8598,6 +8613,7 @@ exportDashboard(type) {
                             ? branchIdentity.generatePermanentBranchId()
                             : `br_${Date.now().toString(36)}_${Math.random().toString(16).slice(2, 10)}`)
                         : (existing?.branch_id || editingId);
+                    const recordId = isNew ? storeId : (existing?.id || storeId);
                     let passwordHash;
                     let passwordSalt;
                     let nextOfflineVerifier = existing?.offlineVerifier || null;
@@ -8657,7 +8673,7 @@ exportDashboard(type) {
                     // Record lokal di IndexedDB tidak menyimpan hash primer server (hanya offlineVerifier & workspaceVerifier)
                     // Phase 2.7: branch_id bersifat permanen & immutable saat nama cabang diubah
                     const s = {
-                        id: storeId,
+                        id: recordId,
                         branch_id: storeId,
                         name,
                         address,
@@ -8691,6 +8707,9 @@ exportDashboard(type) {
                     }
 
                     await this.saveStoreToDB(s);
+                    if (password) {
+                        await clearOfflineLockStatus(`cashier:${username}`);
+                    }
                     await this.addToPendingUploads({
                         type: 'store',
                         action: isNew ? 'create' : 'update',
