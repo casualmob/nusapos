@@ -6554,11 +6554,10 @@ exportDashboard(type) {
 
                 this.state.currentLabelProduct = product;
 
-                // --- GENERATE GAMBAR LABEL (CANVAS) ---
+                // --- GENERATE GAMBAR LABEL (CANVAS 58mm = 384px) ---
                 const canvas = document.createElement('canvas');
-                // Ukuran standar 58mm (384px) x Tinggi 30mm (estimasi 240px)
-                canvas.width = 384; 
-                canvas.height = 240; 
+                canvas.width = 384;
+                canvas.height = 264;
                 const ctx = canvas.getContext('2d');
 
                 // A. Background Putih
@@ -6569,52 +6568,53 @@ exportDashboard(type) {
 
                 // B. Header (Nama Toko)
                 ctx.font = 'bold 22px Arial';
-                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 35, canvas.width - 24);
-                
-                // C. Nama Produk
-                ctx.font = '18px Arial';
-                let pName = String(product.name || '');
-                if(pName.length > 25) pName = pName.substring(0, 25) + '...';
-                ctx.fillText(pName, canvas.width / 2, 60, canvas.width - 24);
+                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 32, canvas.width - 24);
 
-                // D. Generate Barcode ke Elemen Gambar Sementara
+                // C. Nama Produk
+                ctx.font = 'bold 18px Arial';
+                let pName = String(product.name || '');
+                if (pName.length > 26) pName = pName.substring(0, 26) + '...';
+                ctx.fillText(pName, canvas.width / 2, 58, canvas.width - 24);
+
+                // D. Generate Barcode ke Elemen Gambar Sementara (menyesuaikan panjang kode)
                 const imgBarcode = document.createElement('img');
+                const barWidth = rawBarcode.length <= 8 ? 3 : 2;
                 try {
                     JsBarcode(imgBarcode, rawBarcode, {
                         format: "CODE128",
-                        width: 2,          // Lebar batang: 2 (Aman untuk data panjang agar tidak terpotong)
-                        height: 80,        // Tinggi barcode
+                        width: barWidth,
+                        height: 96,
                         displayValue: true,
-                        fontSize: 20,
-                        margin: 10
+                        fontSize: 22,
+                        margin: 8
                     });
                 } catch (err) {
                     console.error('JsBarcode error:', err);
                     return this.showToast("Format kode barcode tidak valid untuk CODE128.", "error");
                 }
 
-                // E. Gambar Barcode ke Canvas (auto-fit agar tidak pernah terpotong kiri/kanan)
+                // E. Gambar Barcode ke Canvas (auto-fit agar memenuhi lebar 58mm tanpa terpotong)
                 const barcodeImage = new Image();
                 barcodeImage.onerror = () => {
                     this.showToast("Gagal merender gambar barcode.", "error");
                 };
                 barcodeImage.onload = () => {
-                    const maxW = canvas.width - 16;
-                    const maxH = 122;
+                    const maxW = canvas.width - 20;
+                    const maxH = 140;
                     let drawW = barcodeImage.width;
                     let drawH = barcodeImage.height;
-                    if (drawW > maxW || drawH > maxH) {
-                        const scale = Math.min(maxW / drawW, maxH / drawH);
-                        drawW = Math.round(drawW * scale);
-                        drawH = Math.round(drawH * scale);
-                    }
+                    const scale = Math.min(maxW / drawW, maxH / drawH);
+                    // Perbesar jika barcode pendek agar tetap jelas, atau perkecil jika panjang agar tidak terpotong
+                    drawW = Math.round(drawW * scale);
+                    drawH = Math.round(drawH * scale);
                     const drawX = Math.round((canvas.width - drawW) / 2);
-                    const drawY = 70 + Math.round((maxH - drawH) / 2);
+                    const drawY = 68 + Math.round((maxH - drawH) / 2);
+                    ctx.imageSmoothingEnabled = false;
                     ctx.drawImage(barcodeImage, drawX, drawY, drawW, drawH);
 
                     // F. Footer (Harga)
-                    ctx.font = 'bold 26px Arial';
-                    ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, 222, canvas.width - 24);
+                    ctx.font = 'bold 28px Arial';
+                    ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, 244, canvas.width - 24);
 
                     // G. Simpan Hasil (PNG agar garis barcode tetap tajam untuk printer thermal) & Buka Modal
                     const dataUrl = canvas.toDataURL('image/png');
@@ -6658,45 +6658,96 @@ exportDashboard(type) {
                     if (typeof BluetoothPrinter !== 'undefined' && BluetoothPrinter.isConnected()) {
                         this.showToast('Mengirim label ke printer thermal...', 'info');
                         try {
-                            const rawBarcode = String(product.barcode || '').trim().replace(/[^\x20-\x7E]/g, '');
-                            if (!rawBarcode) {
-                                return this.showToast('Kode barcode harus berupa karakter ASCII yang valid.', 'error');
-                            }
+                            const rawBarcode = String(product.barcode || '').trim();
                             const storeTitle = String(this.state.storeName || 'NusaPOS').toUpperCase().slice(0, 32);
                             const prodTitle = String(product.name || 'Produk').slice(0, 32);
                             const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
 
-                            // Gunakan 100% perintah Native ESC/POS Barcode (GS k CODE128) agar sangat ringan (~100 byte),
-                            // tidak membuat baterai printer drop/mati, dan tidak terpotong di kertas 58mm.
-                            const barcodeBytes = Array.from(ESCPOS.encode(rawBarcode));
-                            const barcodeModuleWidth = rawBarcode.length > 13 ? 0x01 : 0x02;
-                            const code128Payload = [0x7B, 0x42, ...barcodeBytes]; // {B + ASCII
+                            // 1. Render batang barcode lebih besar & menyesuaikan panjang kode di kanvas 360x96px (kelipatan 8, pas di kertas 58mm)
+                            const barcodeCanvas = document.createElement('canvas');
+                            barcodeCanvas.width = 360;
+                            barcodeCanvas.height = 96;
+                            const bCtx = barcodeCanvas.getContext('2d');
+                            bCtx.fillStyle = '#ffffff';
+                            bCtx.fillRect(0, 0, barcodeCanvas.width, barcodeCanvas.height);
 
-                            const cmds = [
+                            const tmpImg = document.createElement('img');
+                            const barWidth = rawBarcode.length <= 8 ? 3 : 2;
+                            JsBarcode(tmpImg, rawBarcode, {
+                                format: 'CODE128',
+                                width: barWidth,
+                                height: 88,
+                                displayValue: false,
+                                margin: 4,
+                            });
+                            await new Promise((resolve, reject) => {
+                                const loadedImg = new Image();
+                                loadedImg.onload = () => {
+                                    const maxW = barcodeCanvas.width - 12;
+                                    const maxH = barcodeCanvas.height - 4;
+                                    const sc = Math.min(maxW / (loadedImg.width || maxW), maxH / (loadedImg.height || maxH));
+                                    const dw = Math.max(1, Math.round((loadedImg.width || maxW) * sc));
+                                    const dh = Math.max(1, Math.round((loadedImg.height || maxH) * sc));
+                                    const dx = Math.round((barcodeCanvas.width - dw) / 2);
+                                    const dy = Math.round((barcodeCanvas.height - dh) / 2);
+                                    bCtx.imageSmoothingEnabled = false;
+                                    bCtx.drawImage(loadedImg, dx, dy, dw, dh);
+                                    resolve();
+                                };
+                                loadedImg.onerror = () => reject(new Error('Gagal merender batang barcode'));
+                                loadedImg.src = tmpImg.src;
+                            });
+
+                            const barcodeDataUrl = barcodeCanvas.toDataURL('image/png');
+                            const printerData = await this.processImageForPrinter(barcodeDataUrl, 360);
+                            const strips = Array.isArray(printerData?._escposStrips) && printerData._escposStrips.length > 0
+                                ? printerData._escposStrips
+                                : [printerData];
+
+                            // 2. Header teks native ESC/POS
+                            const headerCmds = [
                                 new Uint8Array(ESCPOS.INIT),
                                 new Uint8Array(ESCPOS.CENTER),
                                 new Uint8Array(ESCPOS.BOLD_ON),
                                 ESCPOS.encode(`${storeTitle}\n`),
                                 new Uint8Array(ESCPOS.BOLD_OFF),
                                 ESCPOS.encode(`${prodTitle}\n`),
-                                new Uint8Array([0x1D, 0x48, 0x02]), // GS H 2: angka di bawah barcode
-                                new Uint8Array([0x1D, 0x66, 0x00]), // GS f 0: Font A
-                                new Uint8Array([0x1D, 0x68, 0x48]), // GS h 72: tinggi barcode 72 dots (~9mm)
-                                new Uint8Array([0x1D, 0x77, barcodeModuleWidth]), // GS w: lebar batang aman 58mm
-                                new Uint8Array([0x1D, 0x6B, 0x49, code128Payload.length, ...code128Payload]), // GS k 73 (CODE128)
-                                new Uint8Array(ESCPOS.LF),
-                                new Uint8Array(ESCPOS.BOLD_ON),
-                                ESCPOS.encode(`${priceLabel}\n`),
-                                new Uint8Array(ESCPOS.BOLD_OFF),
-                                ESCPOS.encode('\n\n\n'),
                             ];
+                            const headerLen = headerCmds.reduce((s, a) => s + a.length, 0);
+                            const headerMerged = new Uint8Array(headerLen);
+                            let hOff = 0;
+                            headerCmds.forEach((a) => { headerMerged.set(a, hOff); hOff += a.length; });
 
-                            const totalLen = cmds.reduce((sum, a) => sum + a.length, 0);
-                            const merged = new Uint8Array(totalLen);
-                            let off = 0;
-                            cmds.forEach((a) => { merged.set(a, off); off += a.length; });
+                            let ok = await BluetoothPrinter.print(headerMerged);
+                            if (ok) {
+                                await new Promise(r => setTimeout(r, 150));
+                                for (let i = 0; i < strips.length; i++) {
+                                    ok = await BluetoothPrinter.print(strips[i]);
+                                    if (!ok) break;
+                                    if (i < strips.length - 1) {
+                                        await new Promise(r => setTimeout(r, 250));
+                                    }
+                                }
+                            }
+                            if (ok) {
+                                await new Promise(r => setTimeout(r, 150));
+                                const footerCmds = [
+                                    new Uint8Array(ESCPOS.CENTER),
+                                    ESCPOS.encode(`${rawBarcode}\n`),
+                                    new Uint8Array(ESCPOS.BOLD_ON),
+                                    new Uint8Array(ESCPOS.TEXT_BIG),
+                                    ESCPOS.encode(`${priceLabel}\n`),
+                                    new Uint8Array(ESCPOS.TEXT_NORMAL),
+                                    new Uint8Array(ESCPOS.BOLD_OFF),
+                                    ESCPOS.encode('\n\n\n'),
+                                ];
+                                const footerLen = footerCmds.reduce((s, a) => s + a.length, 0);
+                                const footerMerged = new Uint8Array(footerLen);
+                                let fOff = 0;
+                                footerCmds.forEach((a) => { footerMerged.set(a, fOff); fOff += a.length; });
+                                ok = await BluetoothPrinter.print(footerMerged);
+                            }
 
-                            const ok = await BluetoothPrinter.print(merged);
                             if (ok) {
                                 this.showToast('Label barcode selesai dicetak', 'success');
                             } else {
