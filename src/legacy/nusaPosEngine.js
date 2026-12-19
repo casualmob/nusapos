@@ -6667,13 +6667,78 @@ exportDashboard(type) {
                     if (typeof BluetoothPrinter !== 'undefined' && BluetoothPrinter.isConnected()) {
                         this.showToast('Mengirim label ke printer thermal...', 'info');
                         try {
-                            // Gunakan jalur persis sama seperti cetak foto/logo struk (lebar 352px = 44 byte/baris, besar & pas di 58mm)
-                            const imageData = await this.processImageForPrinter(base64, 352);
-                            const okCenter = await BluetoothPrinter.print(new Uint8Array([0x1B, 0x61, 0x01]));
-                            const okImg = okCenter ? await BluetoothPrinter.print(imageData) : false;
-                            const okFeed = okImg ? await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A])) : false;
+                            const rawBarcode = String(product.barcode || '').trim();
+                            const storeTitle = String(this.state.storeName || 'NusaPOS').toUpperCase().slice(0, 32);
+                            const prodTitle = String(product.name || 'Produk').slice(0, 32);
+                            const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
 
-                            if (okCenter && okImg && okFeed) {
+                            // Render HANYA barcode + angka ke kanvas lebar penuh 58mm (352x112px = 4.928 byte < 5,6 KB agar tidak overload buffer printer)
+                            const bCanvas = document.createElement('canvas');
+                            bCanvas.width = 352;
+                            bCanvas.height = 112;
+                            const bCtx = bCanvas.getContext('2d');
+                            bCtx.fillStyle = '#ffffff';
+                            bCtx.fillRect(0, 0, bCanvas.width, bCanvas.height);
+
+                            const tmpImg = document.createElement('img');
+                            const barWidth = rawBarcode.length <= 8 ? 3 : 2;
+                            JsBarcode(tmpImg, rawBarcode, {
+                                format: 'CODE128',
+                                width: barWidth,
+                                height: 78,
+                                displayValue: true,
+                                fontSize: 22,
+                                margin: 2,
+                            });
+                            await new Promise((resolve, reject) => {
+                                const loadedImg = new Image();
+                                loadedImg.onload = () => {
+                                    const maxW = bCanvas.width - 8;
+                                    const maxH = bCanvas.height - 4;
+                                    const sc = Math.min(maxW / (loadedImg.width || maxW), maxH / (loadedImg.height || maxH));
+                                    const dw = Math.max(1, Math.round((loadedImg.width || maxW) * sc));
+                                    const dh = Math.max(1, Math.round((loadedImg.height || maxH) * sc));
+                                    const dx = Math.round((bCanvas.width - dw) / 2);
+                                    const dy = Math.round((bCanvas.height - dh) / 2);
+                                    bCtx.imageSmoothingEnabled = false;
+                                    bCtx.drawImage(loadedImg, dx, dy, dw, dh);
+                                    resolve();
+                                };
+                                loadedImg.onerror = () => reject(new Error('Gagal merender gambar barcode'));
+                                loadedImg.src = tmpImg.src;
+                            });
+
+                            const imageData = await this.processImageForPrinter(bCanvas.toDataURL('image/png'), 352);
+
+                            const headerCmds = [
+                                new Uint8Array(ESCPOS.CENTER),
+                                new Uint8Array(ESCPOS.BOLD_ON),
+                                ESCPOS.encode(`${storeTitle}\n`),
+                                new Uint8Array(ESCPOS.BOLD_OFF),
+                                ESCPOS.encode(`${prodTitle}\n`),
+                            ];
+                            const headerBytes = new Uint8Array(headerCmds.reduce((s, a) => s + a.length, 0));
+                            let hOff = 0;
+                            headerCmds.forEach((a) => { headerBytes.set(a, hOff); hOff += a.length; });
+
+                            const footerCmds = [
+                                new Uint8Array(ESCPOS.CENTER),
+                                new Uint8Array(ESCPOS.BOLD_ON),
+                                ESCPOS.encode(`${priceLabel}\n`),
+                                new Uint8Array(ESCPOS.BOLD_OFF),
+                                ESCPOS.encode('\n\n\n'),
+                            ];
+                            const footerBytes = new Uint8Array(footerCmds.reduce((s, a) => s + a.length, 0));
+                            let fOff = 0;
+                            footerCmds.forEach((a) => { footerBytes.set(a, fOff); fOff += a.length; });
+
+                            const okHead = await BluetoothPrinter.print(headerBytes);
+                            if (okHead) await new Promise(r => setTimeout(r, 80));
+                            const okImg = okHead ? await BluetoothPrinter.print(imageData) : false;
+                            if (okImg) await new Promise(r => setTimeout(r, 80));
+                            const okFoot = okImg ? await BluetoothPrinter.print(footerBytes) : false;
+
+                            if (okHead && okImg && okFoot) {
                                 this.showToast('Label barcode selesai dicetak', 'success');
                             } else {
                                 this.showToast('Gagal mengirim label ke printer Bluetooth.', 'error');
