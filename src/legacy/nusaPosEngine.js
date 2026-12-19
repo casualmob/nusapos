@@ -6564,10 +6564,10 @@ exportDashboard(type) {
 
                 this.state.currentLabelProduct = product;
 
-                // --- GENERATE GAMBAR LABEL (CANVAS 58mm = 384px) ---
+                // --- GENERATE GAMBAR LABEL (CANVAS 58mm = 384px, proporsi besar & jelas) ---
                 const canvas = document.createElement('canvas');
                 canvas.width = 384;
-                canvas.height = 264;
+                canvas.height = 300;
                 const ctx = canvas.getContext('2d');
 
                 // A. Background Putih
@@ -6577,14 +6577,14 @@ exportDashboard(type) {
                 ctx.textAlign = 'center';
 
                 // B. Header (Nama Toko)
-                ctx.font = 'bold 22px Arial';
-                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 32, canvas.width - 24);
+                ctx.font = 'bold 26px Arial';
+                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 34, canvas.width - 12);
 
                 // C. Nama Produk
-                ctx.font = 'bold 18px Arial';
+                ctx.font = 'bold 22px Arial';
                 let pName = String(product.name || '');
-                if (pName.length > 26) pName = pName.substring(0, 26) + '...';
-                ctx.fillText(pName, canvas.width / 2, 58, canvas.width - 24);
+                if (pName.length > 24) pName = pName.substring(0, 24) + '...';
+                ctx.fillText(pName, canvas.width / 2, 64, canvas.width - 12);
 
                 // D. Generate Barcode ke Elemen Gambar Sementara (menyesuaikan panjang kode)
                 const imgBarcode = document.createElement('img');
@@ -6593,38 +6593,37 @@ exportDashboard(type) {
                     JsBarcode(imgBarcode, rawBarcode, {
                         format: "CODE128",
                         width: barWidth,
-                        height: 96,
+                        height: 115,
                         displayValue: true,
-                        fontSize: 22,
-                        margin: 8
+                        fontSize: 26,
+                        margin: 4
                     });
                 } catch (err) {
                     console.error('JsBarcode error:', err);
                     return this.showToast("Format kode barcode tidak valid untuk CODE128.", "error");
                 }
 
-                // E. Gambar Barcode ke Canvas (auto-fit agar memenuhi lebar 58mm tanpa terpotong)
+                // E. Gambar Barcode ke Canvas (auto-fit memenuhi lebar 58mm tanpa terpotong)
                 const barcodeImage = new Image();
                 barcodeImage.onerror = () => {
                     this.showToast("Gagal merender gambar barcode.", "error");
                 };
                 barcodeImage.onload = () => {
-                    const maxW = canvas.width - 20;
-                    const maxH = 140;
+                    const maxW = canvas.width - 8;
+                    const maxH = 164;
                     let drawW = barcodeImage.width;
                     let drawH = barcodeImage.height;
                     const scale = Math.min(maxW / drawW, maxH / drawH);
-                    // Perbesar jika barcode pendek agar tetap jelas, atau perkecil jika panjang agar tidak terpotong
                     drawW = Math.round(drawW * scale);
                     drawH = Math.round(drawH * scale);
                     const drawX = Math.round((canvas.width - drawW) / 2);
-                    const drawY = 68 + Math.round((maxH - drawH) / 2);
+                    const drawY = 74 + Math.round((maxH - drawH) / 2);
                     ctx.imageSmoothingEnabled = false;
                     ctx.drawImage(barcodeImage, drawX, drawY, drawW, drawH);
 
                     // F. Footer (Harga)
-                    ctx.font = 'bold 28px Arial';
-                    ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, 244, canvas.width - 24);
+                    ctx.font = 'bold 32px Arial';
+                    ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, 280, canvas.width - 12);
 
                     // G. Simpan Hasil (PNG agar garis barcode tetap tajam untuk printer thermal) & Buka Modal
                     const dataUrl = canvas.toDataURL('image/png');
@@ -6668,8 +6667,8 @@ exportDashboard(type) {
                     if (typeof BluetoothPrinter !== 'undefined' && BluetoothPrinter.isConnected()) {
                         this.showToast('Mengirim label ke printer thermal...', 'info');
                         try {
-                            // Gunakan jalur persis sama seperti cetak foto/logo struk (lebar aman 256px = 32 byte/baris)
-                            const imageData = await this.processImageForPrinter(base64, 256);
+                            // Gunakan jalur persis sama seperti cetak foto/logo struk (lebar 352px = 44 byte/baris, besar & pas di 58mm)
+                            const imageData = await this.processImageForPrinter(base64, 352);
                             const okCenter = await BluetoothPrinter.print(new Uint8Array([0x1B, 0x61, 0x01]));
                             const okImg = okCenter ? await BluetoothPrinter.print(imageData) : false;
                             const okFeed = okImg ? await BluetoothPrinter.print(new Uint8Array([0x0A, 0x0A, 0x0A])) : false;
