@@ -291,18 +291,17 @@ export default function App() {
           });
         }, 200);
 
-        // Tier 2 (Deferred spreadsheet & report backup, ~12s): keep Google Sheets up-to-date in background
-        if (scheduledSheetSyncTimer !== null) {
-          window.clearTimeout(scheduledSheetSyncTimer);
+        // Tier 2 (Deferred spreadsheet & report backup, ~3.5s without resetting forever): keep Google Sheets up-to-date in background
+        if (scheduledSheetSyncTimer === null) {
+          scheduledSheetSyncTimer = window.setTimeout(() => {
+            scheduledSheetSyncTimer = null;
+            void triggerPacedDriveSync({
+              silent: true,
+              allowInteractiveAuth: false,
+              skipSpreadsheet: false,
+            });
+          }, 3500);
         }
-        scheduledSheetSyncTimer = window.setTimeout(() => {
-          scheduledSheetSyncTimer = null;
-          void triggerPacedDriveSync({
-            silent: true,
-            allowInteractiveAuth: false,
-            skipSpreadsheet: false,
-          });
-        }, 12000);
       },
       broadcastLanUpdate: (payload: Omit<LanSyncPacket, 'v' | 'deviceId' | 'sentAt'>) => {
         const deviceId = authClient.getOrCreateDeviceId();

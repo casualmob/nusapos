@@ -8634,9 +8634,13 @@ exportDashboard(type) {
                             typeof authClient.buildWorkspaceCashierDomain === 'function'
                         ) {
                             const onbSetting = await db.get('settings', 'onboarding_setup_v1');
-                            const linkSetting = await db.get('settings', 'google_drive_link_v1');
+                            const linkSetting = await db.get('settings', 'nusapos_google_drive_link_v1');
+                            const legacyLinkSetting = !linkSetting ? await db.get('settings', 'google_drive_link_v1') : null;
                             const ownerEmail =
+                                linkSetting?.value?.googleEmail ||
                                 linkSetting?.value?.linkedEmail ||
+                                legacyLinkSetting?.value?.googleEmail ||
+                                legacyLinkSetting?.value?.linkedEmail ||
                                 onbSetting?.value?.googleEmail ||
                                 null;
                             const wsDomain = authClient.buildWorkspaceCashierDomain(storeId, ownerEmail);
@@ -8664,6 +8668,7 @@ exportDashboard(type) {
                         cashierName,
                         active: existing?.active !== false,
                         receiptConfig: existing?.receiptConfig ?? null,
+                        updatedAt: Date.now(),
                         ...(nextOfflineVerifier ? { offlineVerifier: nextOfflineVerifier } : {}),
                         ...(nextWorkspaceVerifier ? { workspaceVerifier: nextWorkspaceVerifier } : {})
                     };
@@ -8691,8 +8696,18 @@ exportDashboard(type) {
                         action: isNew ? 'create' : 'update',
                         data: storeSyncPayload
                     });
-                    if (this.isDeviceOnline() && !API_URL && typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                        googleDriveBridge.scheduleDriveSync();
+                    if (this.isDeviceOnline() && !API_URL) {
+                        if (typeof googleDriveBridge.syncNow === 'function') {
+                            void googleDriveBridge.syncNow({
+                                silent: true,
+                                allowInteractiveAuth: false,
+                                skipSpreadsheet: false,
+                                fast: true,
+                            }).catch(() => {});
+                        }
+                        if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                            googleDriveBridge.scheduleDriveSync();
+                        }
                     }
 
                     // Update active cashier session if this branch is currently active

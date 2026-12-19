@@ -807,6 +807,7 @@ export async function performBackupToGoogleDrive(
   // 2) For `full_database`, also upsert each branch's own isolated monthly sheet inside `branch_<branchId>/`
   //    so multiple branches under one Google account NEVER mix transaction sheets.
   let spreadsheetFile: { id: string; name: string; webViewLink: string | null } | null = null;
+  let spreadsheetError: string | null = null;
   if (!options.skipSpreadsheet) {
     try {
       spreadsheetFile = await uploadBackupSpreadsheetToDrive(
@@ -819,6 +820,8 @@ export async function performBackupToGoogleDrive(
       if (err instanceof DriveApiError && (err.code === 'AUTH_EXPIRED' || err.code === 'AUTH_REVOKED')) {
         throw err;
       }
+      spreadsheetError = err instanceof Error ? err.message : String(err);
+      console.error('[GoogleDriveBackup] Gagal mengunggah Spreadsheet laporan:', err);
       spreadsheetFile = null;
     }
   }
@@ -945,7 +948,7 @@ export async function performBackupToGoogleDrive(
       lastBackupAt: pkg.createdAt,
       nextBackupAt,
       updatedAt: new Date().toISOString(),
-      lastError: null,
+      lastError: spreadsheetError,
     },
   });
 
@@ -1139,9 +1142,12 @@ export async function restoreBackupPackage(
     const isMergeMode = mode === 'merge_dedupe';
     const localProductMap = new Map(currentProducts.map((p) => [String(p.id), p]));
     const pendingProductIds = new Set<string>();
+    const pendingStoreIds = new Set<string>();
     for (const op of currentPending) {
       if (op.type === 'product' && op.data && typeof op.data === 'object' && 'id' in op.data) {
         pendingProductIds.add(String((op.data as { id: unknown }).id));
+      } else if (op.type === 'store' && op.data && typeof op.data === 'object' && 'id' in op.data) {
+        pendingStoreIds.add(String((op.data as { id: unknown }).id));
       }
     }
 
@@ -1164,14 +1170,17 @@ export async function restoreBackupPackage(
       }
     }
 
-    // 1. Restore Stores (preserving existing local passwordHash/Salt/offlineVerifier so auth is never broken!)
+    // 1. Restore Stores (preserving existing local passwordHash/Salt/offlineVerifier so auth is never broken,
+    //    and never clobbering locally updated store passwords/settings queued in pending_uploads!)
     for (const store of effectivePkg.payload.stores) {
       const bid = getStoreBranchId(store);
       const localExisting = currentStoreMap.get(bid);
       if (
         isMergeMode &&
         localExisting &&
-        (localExisting.updatedAt ?? 0) > (store.updatedAt ?? 0)
+        (pendingStoreIds.has(String(localExisting.id)) ||
+          pendingStoreIds.has(bid) ||
+          (localExisting.updatedAt ?? 0) > (store.updatedAt ?? 0))
       ) {
         continue;
       }
