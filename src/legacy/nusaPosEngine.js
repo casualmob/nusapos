@@ -4024,8 +4024,18 @@ async addToCart(productId) {
                 if (this.isDeviceOnline()) {
                     if (API_URL) {
                         this.uploadPendingData();
-                    } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                        googleDriveBridge.scheduleDriveSync();
+                    } else {
+                        if (typeof googleDriveBridge.syncNow === 'function') {
+                            void googleDriveBridge.syncNow({
+                                silent: true,
+                                allowInteractiveAuth: false,
+                                skipSpreadsheet: true,
+                                fast: true,
+                            }).catch(() => {});
+                        }
+                        if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                            googleDriveBridge.scheduleDriveSync();
+                        }
                     }
                 }
                 
@@ -6672,10 +6682,11 @@ exportDashboard(type) {
                             const prodTitle = String(product.name || 'Produk').slice(0, 32);
                             const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
 
-                            // Render HANYA barcode + angka ke kanvas lebar penuh 58mm (352x112px = 4.928 byte < 5,6 KB agar tidak overload buffer printer)
+                            // Render HANYA barcode + angka ke format JPG (persis seperti foto/logo struk)
+                            // pada lebar 256px (32 byte/baris, terbukti 100% kompatibel) dengan margin 0 agar batang barcode besar & tinggi
                             const bCanvas = document.createElement('canvas');
-                            bCanvas.width = 352;
-                            bCanvas.height = 112;
+                            bCanvas.width = 256;
+                            bCanvas.height = 136;
                             const bCtx = bCanvas.getContext('2d');
                             bCtx.fillStyle = '#ffffff';
                             bCtx.fillRect(0, 0, bCanvas.width, bCanvas.height);
@@ -6685,16 +6696,16 @@ exportDashboard(type) {
                             JsBarcode(tmpImg, rawBarcode, {
                                 format: 'CODE128',
                                 width: barWidth,
-                                height: 78,
+                                height: 98,
                                 displayValue: true,
-                                fontSize: 22,
-                                margin: 2,
+                                fontSize: 24,
+                                margin: 0,
                             });
                             await new Promise((resolve, reject) => {
                                 const loadedImg = new Image();
                                 loadedImg.onload = () => {
-                                    const maxW = bCanvas.width - 8;
-                                    const maxH = bCanvas.height - 4;
+                                    const maxW = bCanvas.width;
+                                    const maxH = bCanvas.height;
                                     const sc = Math.min(maxW / (loadedImg.width || maxW), maxH / (loadedImg.height || maxH));
                                     const dw = Math.max(1, Math.round((loadedImg.width || maxW) * sc));
                                     const dh = Math.max(1, Math.round((loadedImg.height || maxH) * sc));
@@ -6708,7 +6719,8 @@ exportDashboard(type) {
                                 loadedImg.src = tmpImg.src;
                             });
 
-                            const imageData = await this.processImageForPrinter(bCanvas.toDataURL('image/png'), 352);
+                            const jpgDataUrl = bCanvas.toDataURL('image/jpeg', 0.95);
+                            const imageData = await this.processImageForPrinter(jpgDataUrl, 256);
 
                             const headerCmds = [
                                 new Uint8Array(ESCPOS.CENTER),
@@ -6724,7 +6736,9 @@ exportDashboard(type) {
                             const footerCmds = [
                                 new Uint8Array(ESCPOS.CENTER),
                                 new Uint8Array(ESCPOS.BOLD_ON),
+                                new Uint8Array(ESCPOS.TEXT_BIG),
                                 ESCPOS.encode(`${priceLabel}\n`),
+                                new Uint8Array(ESCPOS.TEXT_NORMAL),
                                 new Uint8Array(ESCPOS.BOLD_OFF),
                                 ESCPOS.encode('\n\n\n'),
                             ];
@@ -6733,9 +6747,7 @@ exportDashboard(type) {
                             footerCmds.forEach((a) => { footerBytes.set(a, fOff); fOff += a.length; });
 
                             const okHead = await BluetoothPrinter.print(headerBytes);
-                            if (okHead) await new Promise(r => setTimeout(r, 80));
                             const okImg = okHead ? await BluetoothPrinter.print(imageData) : false;
-                            if (okImg) await new Promise(r => setTimeout(r, 80));
                             const okFoot = okImg ? await BluetoothPrinter.print(footerBytes) : false;
 
                             if (okHead && okImg && okFoot) {
@@ -7123,8 +7135,18 @@ exportDashboard(type) {
                 if (this.isDeviceOnline()) {
                     if (API_URL) {
                         this.uploadPendingData();
-                    } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                        googleDriveBridge.scheduleDriveSync();
+                    } else {
+                        if (typeof googleDriveBridge.syncNow === 'function') {
+                            void googleDriveBridge.syncNow({
+                                silent: true,
+                                allowInteractiveAuth: false,
+                                skipSpreadsheet: true,
+                                fast: true,
+                            }).catch(() => {});
+                        }
+                        if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                            googleDriveBridge.scheduleDriveSync();
+                        }
                     }
                 }
                 if (this.state.currentMode === 'admin') {
@@ -7553,8 +7575,18 @@ exportDashboard(type) {
                 if (this.isDeviceOnline()) {
                     if (API_URL) {
                         this.uploadPendingData();
-                    } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                        googleDriveBridge.scheduleDriveSync();
+                    } else {
+                        if (typeof googleDriveBridge.syncNow === 'function') {
+                            void googleDriveBridge.syncNow({
+                                silent: true,
+                                allowInteractiveAuth: false,
+                                skipSpreadsheet: true,
+                                fast: true,
+                            }).catch(() => {});
+                        }
+                        if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                            googleDriveBridge.scheduleDriveSync();
+                        }
                     }
                 }
                 
