@@ -122,7 +122,9 @@ function sanitizeSettingsForBackup(settings: SettingRecord[]): SettingRecord[] {
     'admin_pin',
     'adminPin',
   ]);
-  return settings.filter((s) => !excludedKeys.has(s.key));
+  return settings.filter(
+    (s) => !excludedKeys.has(s.key) && !String(s.key || '').startsWith('menu_image_cache_v1::')
+  );
 }
 
 function sanitizeStoreForBackup(store: StoreBranch): StoreBranch {
@@ -651,7 +653,11 @@ export function selectAuthoritativeDriveBackup(
   };
   const primary = usable.filter((f) => !isSafetySnapshot(f));
   const candidates = primary.length > 0 ? primary : usable;
-  const sorted = [...candidates].sort((a, b) => {
+  const fullCandidates = candidates.filter(
+    (f) => f.appProperties?.scope === 'full_database' || String(f.name || '').includes('_FULL_')
+  );
+  const pool = fullCandidates.length > 0 ? fullCandidates : candidates;
+  const sorted = [...pool].sort((a, b) => {
     const tA = String(a.modifiedTime || a.createdTime || '');
     const tB = String(b.modifiedTime || b.createdTime || '');
     return tB.localeCompare(tA);
@@ -1483,7 +1489,14 @@ export async function restoreBackupPackage(
     );
 
     for (const s of effectivePkg.payload.settings ?? []) {
-      if (!s || typeof s.key !== 'string' || protectedSettingKeys.has(s.key)) continue;
+      if (
+        !s ||
+        typeof s.key !== 'string' ||
+        protectedSettingKeys.has(s.key) ||
+        s.key.startsWith('menu_image_cache_v1::')
+      ) {
+        continue;
+      }
       if (isMergeMode && s.key === 'app_settings') {
         const remoteUpdatedAt = Number(
           (s.value as { updatedAt?: number } | undefined)?.updatedAt ?? 0

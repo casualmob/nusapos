@@ -3021,3 +3021,71 @@ test('GDRV-38: Deleting a product on Device A is NEVER resurrected by pull-befor
   devA.close();
 });
 
+test('GDRV-39: Backup JSON excludes menu_image_cache_v1::*, restore never reverts newer local photo, and selectAuthoritativeDriveBackup prefers full_database', async () => {
+  const db = await createSeededMultiBranchSqlite();
+  await saveMenuImageToLocalCache(db, 'PRD-IMG-NEW', {
+    dataUrl: 'data:image/webp;base64,NEWPHOTO',
+    updatedAt: 5000,
+    pendingUpload: true,
+  });
+
+  const pkg = await buildBackupPackage(db, {
+    branchId: 'store_pusat',
+    scope: 'full_database',
+    reason: 'auto_sync',
+    createdByRole: 'admin',
+  });
+  assert.equal(
+    pkg.payload.settings.some((s) => s.key.startsWith('menu_image_cache_v1::')),
+    false
+  );
+
+  // Even if an older legacy backup JSON contains an old menu_image_cache_v1:: entry, restore must NOT overwrite local cache
+  const legacyPkgWithOldCache: NusaPosBackupPackage = {
+    ...pkg,
+    payload: {
+      ...pkg.payload,
+      settings: [
+        ...pkg.payload.settings,
+        {
+          key: 'menu_image_cache_v1::PRD-IMG-NEW',
+          value: { dataUrl: 'data:image/webp;base64,OLDPHOTO', updatedAt: 1000, pendingUpload: false },
+        },
+      ],
+    },
+  };
+  legacyPkgWithOldCache.checksumSha256 = await computeSha256Hex(stableStringify(legacyPkgWithOldCache.payload));
+
+  const res = await restoreBackupPackage(db, legacyPkgWithOldCache, {
+    accessContext: { sessionRole: 'admin', sessionBranchId: 'store_pusat' },
+    mode: 'merge_dedupe',
+    skipPreRestoreBackup: true,
+  });
+  assert.equal(res.ok, true);
+
+  const cacheAfter = await loadMenuImageCacheMap(db);
+  assert.equal(cacheAfter['PRD-IMG-NEW']?.dataUrl, 'data:image/webp;base64,NEWPHOTO');
+
+  const picked = selectAuthoritativeDriveBackup([
+    {
+      id: 'branch-newer',
+      name: 'nusapos_backup_branch_store_pusat_DEV2_LIVE.json',
+      createdTime: '2026-12-20T01:00:00Z',
+      modifiedTime: '2026-12-20T01:05:00Z',
+      size: 100,
+      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'store_pusat' },
+    },
+    {
+      id: 'full-older',
+      name: 'nusapos_backup_full_store_pusat_LIVE.json',
+      createdTime: '2026-12-20T01:00:00Z',
+      modifiedTime: '2026-12-20T01:04:00Z',
+      size: 200,
+      appProperties: { nusaposBackup: 'true', scope: 'full_database', branchId: 'store_pusat' },
+    },
+  ]);
+  assert.equal(picked?.id, 'full-older');
+
+  db.close();
+});
+
