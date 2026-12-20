@@ -17,6 +17,7 @@ import {
 } from './googleAccountLinker';
 import {
   buildBackupPackage,
+  computeBackupPayloadChecksum,
   listBackupHistory,
   performBackupToGoogleDrive,
   performLocalOrShareBackup,
@@ -3054,7 +3055,7 @@ test('GDRV-39: Backup JSON excludes menu_image_cache_v1::*, restore never revert
       ],
     },
   };
-  legacyPkgWithOldCache.checksumSha256 = await computeSha256Hex(stableStringify(legacyPkgWithOldCache.payload));
+  legacyPkgWithOldCache.checksumSha256 = await computeBackupPayloadChecksum(legacyPkgWithOldCache.payload);
 
   const res = await restoreBackupPackage(db, legacyPkgWithOldCache, {
     accessContext: { sessionRole: 'admin', sessionBranchId: 'store_pusat' },
