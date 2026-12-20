@@ -9,6 +9,7 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
+import java.net.Inet4Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.InterfaceAddress;
@@ -17,6 +18,8 @@ import java.net.NetworkInterface;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.Enumeration;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.json.JSONObject;
@@ -34,6 +37,7 @@ public class NusaPosLanSyncPlugin extends Plugin {
     private static final int MAX_PACKET_BYTES = 60000;
 
     private final ExecutorService sendExecutor = Executors.newSingleThreadExecutor();
+    private final Set<String> knownPeerIps = ConcurrentHashMap.newKeySet();
     private volatile boolean listening = false;
     private volatile String activeBranchId = "";
     private volatile String activeDeviceId = "";
@@ -82,42 +86,79 @@ public class NusaPosLanSyncPlugin extends Plugin {
 
         sendExecutor.execute(() -> {
             boolean sent = false;
-            try (DatagramSocket socket = new DatagramSocket()) {
-                socket.setBroadcast(true);
+            try {
                 InetAddress group = InetAddress.getByName(MULTICAST_GROUP);
-                try {
-                    DatagramPacket mPacket = new DatagramPacket(bytes, bytes.length, group, LAN_PORT);
-                    socket.send(mPacket);
-                    sent = true;
-                } catch (Exception ignored) {
+
+                // 1. Send directly to every known peer IP (bypasses router/AP multicast/broadcast filtering on hotspots)
+                for (String peerIp : knownPeerIps) {
+                    try (DatagramSocket uSock = new DatagramSocket()) {
+                        InetAddress peerAddr = InetAddress.getByName(peerIp);
+                        uSock.send(new DatagramPacket(bytes, bytes.length, peerAddr, LAN_PORT));
+                        sent = true;
+                    } catch (Exception ignored) {
+                    }
                 }
 
-                // Send subnet-directed broadcast on ALL active Wi-Fi, Ethernet LAN (eth*), and USB Tethering (rndis*/usb*) interfaces
+                // 2. Bind per-interface IPv4 sockets so Android Hotspot host routes packets out ap0/wlan1/swlan0 instead of cellular rmnet
                 Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
                 if (interfaces != null) {
                     for (NetworkInterface nif : Collections.list(interfaces)) {
-                        if (!nif.isUp() || nif.isLoopback()) continue;
-                        for (InterfaceAddress addr : nif.getInterfaceAddresses()) {
-                            InetAddress bcast = addr.getBroadcast();
-                            if (bcast != null) {
-                                try {
-                                    DatagramPacket bPacket = new DatagramPacket(bytes, bytes.length, bcast, LAN_PORT);
-                                    socket.send(bPacket);
+                        try {
+                            if (!nif.isUp() || nif.isLoopback()) continue;
+                            String nifName = nif.getName() != null ? nif.getName().toLowerCase() : "";
+                            if (nifName.startsWith("rmnet") || nifName.startsWith("ccmni") || nifName.startsWith("tun")) {
+                                continue;
+                            }
+
+                            // Per-interface multicast send
+                            try (MulticastSocket mSock = new MulticastSocket()) {
+                                mSock.setNetworkInterface(nif);
+                                mSock.setTimeToLive(4);
+                                mSock.send(new DatagramPacket(bytes, bytes.length, group, LAN_PORT));
+                                sent = true;
+                            } catch (Exception ignored) {
+                            }
+
+                            for (InterfaceAddress addr : nif.getInterfaceAddresses()) {
+                                InetAddress localAddr = addr.getAddress();
+                                if (!(localAddr instanceof Inet4Address)) continue;
+
+                                InetAddress bcast = addr.getBroadcast();
+                                if (bcast == null) {
+                                    short prefix = addr.getNetworkPrefixLength();
+                                    if (prefix > 0 && prefix < 32) {
+                                        byte[] ipBytes = localAddr.getAddress();
+                                        int mask = ~((1 << (32 - prefix)) - 1);
+                                        int ipInt = ((ipBytes[0] & 0xFF) << 24)
+                                            | ((ipBytes[1] & 0xFF) << 16)
+                                            | ((ipBytes[2] & 0xFF) << 8)
+                                            | (ipBytes[3] & 0xFF);
+                                        int bcastInt = ipInt | ~mask;
+                                        byte[] bcastBytes = new byte[] {
+                                            (byte) ((bcastInt >>> 24) & 0xFF),
+                                            (byte) ((bcastInt >>> 16) & 0xFF),
+                                            (byte) ((bcastInt >>> 8) & 0xFF),
+                                            (byte) (bcastInt & 0xFF)
+                                        };
+                                        bcast = InetAddress.getByAddress(bcastBytes);
+                                    }
+                                }
+
+                                try (DatagramSocket ifSock = new DatagramSocket(new InetSocketAddress(localAddr, 0))) {
+                                    ifSock.setBroadcast(true);
+                                    if (bcast != null) {
+                                        ifSock.send(new DatagramPacket(bytes, bytes.length, bcast, LAN_PORT));
+                                        sent = true;
+                                    }
+                                    InetAddress limitedBcast = InetAddress.getByName("255.255.255.255");
+                                    ifSock.send(new DatagramPacket(bytes, bytes.length, limitedBcast, LAN_PORT));
                                     sent = true;
                                 } catch (Exception ignored) {
                                 }
                             }
+                        } catch (Exception ignored) {
                         }
                     }
-                }
-
-                // Fallback limited broadcast for USB tethering / ad-hoc OTG links
-                try {
-                    InetAddress limitedBcast = InetAddress.getByName("255.255.255.255");
-                    DatagramPacket lPacket = new DatagramPacket(bytes, bytes.length, limitedBcast, LAN_PORT);
-                    socket.send(lPacket);
-                    sent = true;
-                } catch (Exception ignored) {
                 }
             } catch (Exception ignored) {
             }
@@ -180,6 +221,10 @@ public class NusaPosLanSyncPlugin extends Plugin {
                         if (!activeDeviceId.isEmpty() && activeDeviceId.equals(senderDeviceId)) {
                             continue;
                         }
+                        String senderIp = packet.getAddress() != null ? packet.getAddress().getHostAddress() : "";
+                        if (senderIp != null && !senderIp.isEmpty()) {
+                            knownPeerIps.add(senderIp);
+                        }
                         String pktBranchId = json.optString("branchId", "");
                         String scope = json.optString("scope", "branch");
                         if (!"all".equals(scope) && !activeBranchId.isEmpty() && !activeBranchId.equals(pktBranchId)) {
@@ -187,7 +232,7 @@ public class NusaPosLanSyncPlugin extends Plugin {
                         }
                         JSObject eventData = new JSObject();
                         eventData.put("payloadJson", raw);
-                        eventData.put("senderIp", packet.getAddress() != null ? packet.getAddress().getHostAddress() : "");
+                        eventData.put("senderIp", senderIp);
                         notifyListeners("lanSyncEvent", eventData);
                     } catch (Exception e) {
                         if (!listening) break;
