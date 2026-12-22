@@ -711,10 +711,25 @@ export function selectAuthoritativeBackupsForMerge(
           String(f.name || '').includes('_FULL_')
       )
     );
+    const hasFullBackup = Boolean(fullBackups[0]);
     addUnique(fullBackups[0]);
-  }
 
-  if (options.branchId) {
+    // Admin must pull latest branch-scoped LIVE backups from ALL branches & devices,
+    // not only the currently active branch, so Dashboard & Inventory reflect every branch accurately.
+    const allBranchBackups = sortDesc(
+      pool.filter((f) => f.appProperties?.scope !== 'full_database')
+    );
+    const seenBranchDevices = new Set<string>();
+    for (const bf of allBranchBackups) {
+      const devKey = String(bf.appProperties?.deviceId || 'default');
+      if (hasFullBackup && devKey === 'admin_push') continue;
+      const bKey = `${String(bf.appProperties?.branchId || 'unknown')}::${devKey}`;
+      if (!seenBranchDevices.has(bKey)) {
+        seenBranchDevices.add(bKey);
+        addUnique(bf);
+      }
+    }
+  } else if (options.branchId) {
     const branchBackups = sortDesc(
       pool.filter(
         (f) =>

@@ -919,6 +919,43 @@ const BLE = {
                 });
             },
 
+            getProductsForAdminScope(branchFilter = 'all') {
+                const filterId = String(branchFilter || 'all');
+                const products = this.state.products || [];
+                const branchInventory = this.state.branchInventory || [];
+                if (filterId !== 'all') {
+                    return this.applyBranchInventoryOverlay(products, branchInventory, filterId);
+                }
+                const activeBranchId = this.getActiveBranchId();
+                const invByKey = new Map();
+                const anyInvByProd = new Map();
+                for (const row of branchInventory) {
+                    if (!row || !row.product_id || !row.branch_id) continue;
+                    const pid = String(row.product_id);
+                    const bid = String(row.branch_id);
+                    invByKey.set(`${bid}::${pid}`, row);
+                    if (!anyInvByProd.has(pid)) {
+                        anyInvByProd.set(pid, row);
+                    }
+                }
+                return products.map(p => {
+                    if (!p) return p;
+                    const pid = String(p.id);
+                    const scopedBranch = (p.storeId && p.storeId !== 'all') ? String(p.storeId) : activeBranchId;
+                    const inv = (scopedBranch ? invByKey.get(`${scopedBranch}::${pid}`) : null) || anyInvByProd.get(pid);
+                    if (!inv) {
+                        return { ...p, stock: 0, inventoryInitialized: false };
+                    }
+                    return {
+                        ...p,
+                        stock: inv.quantity,
+                        version: inv.version ?? p.version,
+                        branch_id: inv.branch_id,
+                        inventoryInitialized: true
+                    };
+                });
+            },
+
             // Load data from IndexedDB
             async loadFromIndexedDB() {
                 try {
@@ -3772,6 +3809,59 @@ async uploadPendingData(options = {}) {
                 }
                 this.switchAdminTab('dashboard', { fromBack: true });
                 this.updateAppIdentity();
+                void this.refreshAdminFromDriveInBackground();
+            },
+
+            async refreshAdminFromDriveInBackground() {
+                if (
+                    this._adminDrivePullInFlight ||
+                    !this.isDeviceOnline() ||
+                    API_URL ||
+                    typeof googleDriveBridge.pullLatestForBranch !== 'function'
+                ) {
+                    return;
+                }
+                this._adminDrivePullInFlight = true;
+                try {
+                    const pullRes = await googleDriveBridge.pullLatestForBranch({
+                        branchId: this.getActiveBranchId(),
+                        role: 'admin',
+                    });
+                    if (pullRes && pullRes.ok) {
+                        const activeBranchId = this.getActiveBranchId();
+                        const [allProds, allInv, allTxs, allStores] = await Promise.all([
+                            db.getAll('products'),
+                            typeof db.getBranchInventory === 'function' ? db.getBranchInventory() : [],
+                            db.getAll('transactions'),
+                            db.getAll('stores'),
+                        ]);
+                        if (Array.isArray(allStores) && allStores.length > 0) {
+                            this.state.stores = allStores;
+                        }
+                        this.state.branchInventory = allInv;
+                        this.state.products = this.applyBranchInventoryOverlay(allProds, allInv, activeBranchId);
+                        this.state.allTransactions = allTxs;
+                        const normBranch = (val) => String(val || 'pusat').toLowerCase().replace(/\s+/g, '_');
+                        const currentBranchKey = normBranch(this.state.currentBranch);
+                        this.state.transactions = allTxs.filter(t =>
+                            typeof branchIdentity.matchesBranchIdentity === 'function'
+                                ? branchIdentity.matchesBranchIdentity(t, activeBranchId, this.state.currentBranch)
+                                : normBranch(t?.branch) === currentBranchKey
+                        );
+                        this.filterProducts();
+                        if (this.state.currentMode === 'admin') {
+                            if (this.state.adminTab === 'dashboard') {
+                                this.switchAdminTab('dashboard', { fromBack: true });
+                            } else if (this.state.adminTab === 'products') {
+                                this.renderProductsAdminTableOnly();
+                            }
+                        }
+                    }
+                } catch (err) {
+                    console.warn('[AdminDrivePull] Gagal menarik data cabang dari Drive:', err);
+                } finally {
+                    this._adminDrivePullInFlight = false;
+                }
             },
             
             switchToAdminMode() {
@@ -5538,10 +5628,11 @@ renderDashboard(container) {
         const selectedIsoDate = this.state.dashboardSelectedDate || null;
         const allTransactions = this.getAdminTransactions();
 
+        const scopedProducts = this.getProductsForAdminScope(storeIdFilter);
         const snap = typeof adminDashboardMetrics.buildAdminDashboardSnapshot === 'function'
             ? adminDashboardMetrics.buildAdminDashboardSnapshot({
                 transactions: allTransactions,
-                products: this.state.products || [],
+                products: scopedProducts,
                 stores: this.state.stores || [],
                 customers: this.state.customers || [],
                 dateStart: this.state.dashboardDateStart,
@@ -6411,7 +6502,8 @@ exportDashboard(type) {
 
                 const search = String(this.state.productsSearch || '').trim().toLowerCase();
                 const branchFilter = String(this.state.productsBranchFilter || 'all');
-                const filtered = (this.state.products || []).filter(p => {
+                const scopedProducts = this.getProductsForAdminScope(branchFilter);
+                const filtered = scopedProducts.filter(p => {
                     const branchOk = branchFilter === 'all' || String(p.storeId || 'all') === branchFilter || String(p.storeId || 'all') === 'all';
                     if (!branchOk) return false;
                     if (!search) return true;
@@ -6498,13 +6590,19 @@ exportDashboard(type) {
                     const mode = isCurrentlyInfinite ? 'set' : 'unlimited';
                     const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
 
+                    const targetStoreHint =
+                        this.state.currentMode === 'admin' &&
+                        this.state.productsBranchFilter &&
+                        this.state.productsBranchFilter !== 'all'
+                            ? this.state.productsBranchFilter
+                            : prod.storeId;
                     const mutRes = await db.commitStockMutationAtomic({
                         opId,
                         productId: String(prod.id),
                         mode,
                         qty: 0,
                         note: isCurrentlyInfinite ? 'Nonaktifkan Stok Unlimited' : 'Aktifkan Stok Unlimited',
-                        branchId: this.getActiveBranchId(prod.storeId),
+                        branchId: this.getActiveBranchId(targetStoreHint),
                         branchName: this.state.currentBranch,
                         branchKey: currentBranchKey,
                         cashier: this.state.cashierName || 'Admin',
@@ -6517,7 +6615,16 @@ exportDashboard(type) {
                     }
                     if (mutRes.duplicate || !mutRes.product) return;
 
-                    this.state.products[idx] = mutRes.product;
+                    if (mutRes.inventory) {
+                        const invList = Array.isArray(this.state.branchInventory) ? [...this.state.branchInventory] : [];
+                        const invIdx = invList.findIndex(r => r && r.id === mutRes.inventory.id);
+                        if (invIdx > -1) invList[invIdx] = mutRes.inventory;
+                        else invList.push(mutRes.inventory);
+                        this.state.branchInventory = invList;
+                    }
+                    if (!targetStoreHint || targetStoreHint === 'all' || String(targetStoreHint) === String(this.getActiveBranchId())) {
+                        this.state.products[idx] = mutRes.product;
+                    }
                     this.state.processedOpIds = mutRes.processedOpIds || this.state.processedOpIds;
                     this.state.pendingUploads = await db.getAll('pending_uploads');
                     this.updatePendingCount();
@@ -10808,13 +10915,19 @@ showToast(message, type = 'info') {
                     const opId = this.generateId('OP');
                     const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
 
+                    const targetStoreHint =
+                        this.state.currentMode === 'admin' &&
+                        this.state.productsBranchFilter &&
+                        this.state.productsBranchFilter !== 'all'
+                            ? this.state.productsBranchFilter
+                            : prod.storeId;
                     const mutRes = await db.commitStockMutationAtomic({
                         opId,
                         productId: String(prod.id),
                         mode: mode === 'unlimited' ? 'unlimited' : (mode === 'set' ? 'set' : 'add'),
                         qty: qtyRaw,
                         note,
-                        branchId: this.getActiveBranchId(prod.storeId),
+                        branchId: this.getActiveBranchId(targetStoreHint),
                         branchName: this.state.currentBranch,
                         branchKey: currentBranchKey,
                         cashier: this.state.cashierName || 'Kasir',
@@ -10827,7 +10940,16 @@ showToast(message, type = 'info') {
                     }
                     if (mutRes.duplicate || !mutRes.product) return;
 
-                    this.state.products[idx] = mutRes.product;
+                    if (mutRes.inventory) {
+                        const invList = Array.isArray(this.state.branchInventory) ? [...this.state.branchInventory] : [];
+                        const invIdx = invList.findIndex(r => r && r.id === mutRes.inventory.id);
+                        if (invIdx > -1) invList[invIdx] = mutRes.inventory;
+                        else invList.push(mutRes.inventory);
+                        this.state.branchInventory = invList;
+                    }
+                    if (!targetStoreHint || targetStoreHint === 'all' || String(targetStoreHint) === String(this.getActiveBranchId())) {
+                        this.state.products[idx] = mutRes.product;
+                    }
                     this.state.processedOpIds = mutRes.processedOpIds || this.state.processedOpIds;
                     this.state.pendingUploads = await db.getAll('pending_uploads');
                     this.updatePendingCount();

@@ -3090,3 +3090,60 @@ test('GDRV-39: Backup JSON excludes menu_image_cache_v1::*, restore never revert
   db.close();
 });
 
+test('GDRV-40: Admin selectAuthoritativeBackupsForMerge pulls latest LIVE backups from ALL branches, not only active branch', () => {
+  const files = [
+    {
+      id: 'full-1',
+      name: 'nusapos_backup_full_store_pusat_LIVE.json',
+      createdTime: '2026-12-22T01:00:00Z',
+      modifiedTime: '2026-12-22T01:00:00Z',
+      size: 500,
+      appProperties: { nusaposBackup: 'true', scope: 'full_database', branchId: 'store_pusat', deviceId: 'DEV-ADM' },
+    },
+    {
+      id: 'pusat-1',
+      name: 'nusapos_backup_branch_store_pusat_DEV1_LIVE.json',
+      createdTime: '2026-12-22T01:01:00Z',
+      modifiedTime: '2026-12-22T01:01:00Z',
+      size: 200,
+      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'store_pusat', deviceId: 'DEV-1' },
+    },
+    {
+      id: 'cabang-b-1',
+      name: 'nusapos_backup_branch_br_cabang_b_DEV2_LIVE.json',
+      createdTime: '2026-12-22T01:02:00Z',
+      modifiedTime: '2026-12-22T01:02:00Z',
+      size: 220,
+      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'br_cabang_b', deviceId: 'DEV-2' },
+    },
+    {
+      id: 'cabang-b-admin-push',
+      name: 'nusapos_backup_branch_br_cabang_b_admin_push_LIVE.json',
+      createdTime: '2026-12-22T01:00:05Z',
+      modifiedTime: '2026-12-22T01:00:05Z',
+      size: 200,
+      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'br_cabang_b', deviceId: 'admin_push' },
+    },
+  ];
+
+  const selectedAdmin = selectAuthoritativeBackupsForMerge(files, {
+    role: 'admin',
+    branchId: 'store_pusat',
+  });
+  const adminIds = selectedAdmin.map((f) => f.id);
+  assert.ok(adminIds.includes('full-1'));
+  assert.ok(adminIds.includes('pusat-1'));
+  assert.ok(adminIds.includes('cabang-b-1'));
+  assert.equal(adminIds.includes('cabang-b-admin-push'), false);
+
+  // Cashier in store_pusat still only merges full + store_pusat (strict branch isolation)
+  const selectedCashier = selectAuthoritativeBackupsForMerge(files, {
+    role: 'cashier',
+    branchId: 'store_pusat',
+  });
+  assert.deepEqual(
+    selectedCashier.map((f) => f.id),
+    ['pusat-1']
+  );
+});
+
