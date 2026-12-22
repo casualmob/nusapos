@@ -3822,6 +3822,7 @@ async uploadPendingData(options = {}) {
                     return;
                 }
                 this._adminDrivePullInFlight = true;
+                this._lastAdminDrivePullAt = Date.now();
                 try {
                     const pullRes = await googleDriveBridge.pullLatestForBranch({
                         branchId: this.getActiveBranchId(),
@@ -5438,6 +5439,13 @@ async addToCart(productId) {
                         ? document.getElementById('admin-branch-monitor-root')
                         : null;
                     googleDriveBridge.onAdminTabChanged(tab, mountNode);
+                }
+                if (
+                    (tab === 'dashboard' || tab === 'products') &&
+                    !options.fromBack &&
+                    Date.now() - (this._lastAdminDrivePullAt || 0) > 4000
+                ) {
+                    void this.refreshAdminFromDriveInBackground();
                 }
             },
 
