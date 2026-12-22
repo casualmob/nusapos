@@ -5517,8 +5517,12 @@ async addToCart(productId) {
                 const mode = this.state.lowStockFilterMode || 'all';
                 const search = (this.state.lowStockSearch || '').trim().toLowerCase();
 
+                const scopedProducts = typeof this.getProductsForAdminScope === 'function'
+                    ? this.getProductsForAdminScope(storeIdFilter)
+                    : (this.state.products || []);
+
                 const lowData = typeof posLogic.getLowStockProducts === 'function'
-                    ? posLogic.getLowStockProducts(this.state.products || [], this.state.stores || [], storeIdFilter, 5, mode)
+                    ? posLogic.getLowStockProducts(scopedProducts, this.state.stores || [], storeIdFilter, 5, mode)
                     : { items: [], outOfStockCount: 0, criticalCount: 0, totalLowCount: 0 };
 
                 const filteredItems = search
