@@ -2,7 +2,7 @@
 
 **NUSAPOS** adalah aplikasi kasir (*Point of Sale*) Android & Web berbasis **Offline-First** dengan sinkronisasi dan backup otomatis ke **Google Drive pribadi milik pemilik toko** — gratis tanpa biaya sewa server bulanan.
 
-Dirancang untuk **UMKM, warung, kafe, dan toko ritel** (1–5 cabang), sekaligus dibuka sebagai proyek *source-available* untuk belajar arsitektur **React + Vite + Capacitor 8 + SQLite/IndexedDB + Native Android Plugins**.
+Dirancang untuk **UMKM, warung, kafe, dan toko ritel** (1–5 cabang), dengan kode sumber yang dipublikasikan secara terbatas hanya untuk referensi belajar arsitektur **React + Vite + Capacitor 8 + SQLite/IndexedDB + Native Android Plugins** (tidak untuk dimodifikasi, didistribusikan ulang, atau dijual ulang tanpa izin tertulis).
 
 ---
 
@@ -67,16 +67,17 @@ npx cap sync android
 
 ## License
 
-Proyek **NusaPOS** dirilis di bawah lisensi **Source-Available / Non-Commercial Resale** (bukan lisensi *open-source* murni OSI). Lihat file [LICENSE](./LICENSE) untuk ketentuan lengkap.
+Proyek **NusaPOS** dirilis di bawah lisensi **Proprietary & Restricted Source-Available** (hak cipta penuh milik **Noor Haqim / NusaPOS / eight studio**, bukan lisensi *open-source*). Lihat file [LICENSE](./LICENSE) untuk ketentuan lengkap.
 
 **Ringkasan Aturan:**
 - **Diperbolehkan:**
-  - Membaca, memodifikasi, dan membagikan ulang (*redistribute*) source code maupun rilis APK secara **gratis** dengan menyertakan atribusi asli (**NusaPOS / Noor Haqim**).
-  - Menggunakan aplikasi secara internal untuk operasional usaha/outlet sendiri (kasir, pencatatan transaksi, inventori, dan sinkronisasi pribadi).
-  - Menarik biaya jasa instalasi, setup, atau pelatihan secara terpisah tanpa menjual lisensi perangkat lunak, source code, atau APK-nya.
-- **Dilarang:**
-  - Menjual, menyewakan, mensublisensikan, atau mengomersialkan source code maupun hasil kompilasi/APK sebagai produk terpisah.
-  - Menghapus pemberitahuan hak cipta atau atribusi pembuat asli (**NusaPOS / Noor Haqim**).
+  - Mengunduh dan menggunakan aplikasi resmi **NusaPOS** (tanpa modifikasi) secara **gratis** untuk operasional internal usaha/outlet Anda sendiri.
+  - Membaca kode sumber yang dipublikasikan hanya untuk referensi belajar pribadi.
+- **Dilarang Keras (Tanpa Persetujuan Tertulis dari Noor Haqim):**
+  - Mengedit, mengubah, memodifikasi, atau membuat karya turunan dari kode sumber, tampilan, maupun file APK NusaPOS.
+  - Mendistribusikan ulang atau mengunggah ulang kode sumber maupun file APK (asli maupun modifikasi).
+  - Menjual, menjual ulang, menyewakan, mensublisensikan, atau mengomersialkan aplikasi, kode sumber, maupun APK dalam bentuk apa pun. **Hak jual & komersialisasi eksklusif hanya dimiliki oleh Noor Haqim (NusaPOS / eight studio).**
+  - Menghapus pemberitahuan hak cipta atau atribusi pemilik asli (**NusaPOS / Noor Haqim / eight studio**).
 - **Penafian & Pengecualian:**
   - Aplikasi disediakan **"AS IS"** tanpa garansi atau tanggung jawab hukum atas kerugian/kehilangan data.
-  - Kunci API, webhook payment gateway, keystore signing, dan modul komersial/pro terpisah tidak tercakup dalam lisensi ini.
+  - Kunci API, webhook payment gateway, keystore signing, merek dagang, dan modul komersial/pro terpisah merupakan hak eksklusif pemilik.

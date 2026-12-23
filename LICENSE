@@ -1,62 +1,67 @@
-NusaPOS Source-Available Non-Commercial Resale License (v1.0)
-(Lisensi Source-Available & Larangan Jual Ulang Komersial)
+NusaPOS Proprietary & Restricted Source-Available License (v2.0)
+(Lisensi Terbatas NusaPOS — Hak Cipta Dilindungi)
 
-Copyright (c) [YEAR] [COPYRIGHT HOLDER] (NusaPOS / Noor Haqim)
-All rights reserved, subject to the permissions and restrictions below.
+Copyright (c) 2026 Noor Haqim (NusaPOS / eight studio)
+All rights reserved.
 
 Notice / Catatan:
-This is a Source-Available license and is NOT an OSI-approved open-source license.
-(Ini adalah lisensi Source-Available dan BUKAN lisensi open-source murni OSI.)
+This is a proprietary, restricted source-available license and is NOT an
+open-source license.
+(Ini adalah lisensi kepemilikan terbatas dan BUKAN lisensi open-source.)
 
 ================================================================================
-1. PERMISSIONS (HAL YANG DIPERBOLEHKAN)
+1. PERMITTED USE (PENGGUNAAN YANG DIPERBOLEHKAN)
 ================================================================================
-You are granted a non-exclusive, worldwide, royalty-free right to:
-a) Read, inspect, modify, and adapt the source code.
-   (Membaca, meninjau, mengedit, dan memodifikasi source code.)
-b) Redistribute the original or modified source code and compiled release
-   packages (including Android APK builds) FREE OF CHARGE, provided this
-   LICENSE file and all copyright/attribution notices remain intact.
-   (Membagikan ulang source code maupun paket rilis/APK secara GRATIS dengan
-   tetap menyertakan file LICENSE dan atribusi hak cipta asli.)
-c) Use the Software internally for your own business or outlet operations
-   (cashier/POS, transaction recording, inventory, and self-hosted/personal
-   synchronization).
-   (Menggunakan aplikasi secara internal untuk operasional usaha/outlet sendiri.)
-d) Charge separate fees for installation, setup, configuration, customization,
-   or user training services, PROVIDED you do NOT sell, bundle-sell, or charge
-   for the Software license, source code, or compiled APK itself.
-   (Menarik biaya jasa instalasi, setup, atau pelatihan secara terpisah, selama
-   tidak menjual lisensi perangkat lunak, source code, maupun file APK-nya.)
+Subject to strict compliance with all terms below, you are granted a limited,
+non-exclusive, non-transferable, revocable right to:
+a) Read and inspect the published source code solely for personal learning and
+   reference.
+   (Membaca dan meninjau kode sumber yang dipublikasikan hanya untuk referensi
+   belajar pribadi.)
+b) Download and use the official, unmodified NusaPOS application (including
+   official Android APK releases) free of charge for your own internal business
+   or outlet operations (cashier/POS, transaction recording, inventory, and
+   personal Google Drive backup).
+   (Mengunduh dan menggunakan aplikasi resmi NusaPOS tanpa modifikasi secara
+   gratis untuk operasional internal usaha/outlet Anda sendiri.)
 
 ================================================================================
-2. RESTRICTIONS (HAL YANG DILARANG)
+2. STRICT RESTRICTIONS (LARANGAN KERAS)
 ================================================================================
-You may NOT:
-a) Sell, rent, lease, sublicense, or otherwise commercialize the original or
-   modified source code, compiled binaries, or APK releases as a standalone
-   commercial product or paid SaaS/POS offering.
-   (Menjual, menyewakan, mensublisensikan, atau mengomersialkan source code asli
-   maupun hasil kompilasi/APK sebagai produk terpisah.)
-b) Remove, alter, or obscure any copyright notice, license text, or original
-   author attribution (NusaPOS / Noor Haqim) from the source code, UI, or
-   distributed packages.
-   (Menghapus atau mengubah pemberitahuan hak cipta dan atribusi pembuat asli
-   NusaPOS / Noor Haqim.)
+Without prior explicit WRITTEN permission from Noor Haqim (NusaPOS / eight studio),
+you may NOT:
+a) Edit, modify, alter, adapt, translate, reverse-engineer, decompile, or create
+   derivative works from any part of the source code, user interface, branding,
+   or compiled APK packages.
+   (DILARANG mengedit, mengubah, memodifikasi, menerjemahkan, membongkar, atau
+   membuat karya turunan dari kode sumber, tampilan, merek, maupun file APK
+   tanpa persetujuan tertulis dari Noor Haqim.)
+b) Redistribute, re-upload, mirror, publish, or share the source code or
+   compiled packages/APK (whether original or modified) on any website, app
+   store, or repository.
+   (DILARANG mendistribusikan ulang, mengunggah ulang, atau mempublikasikan
+   kode sumber maupun file APK tanpa izin tertulis.)
+c) Sell, resell, rent, lease, sublicense, bundle-sell, or otherwise
+   commercialize or monetize the Software, source code, or APK in any form.
+   EXCLUSIVE COMMERCIAL RIGHTS: Only Noor Haqim (NusaPOS / eight studio) holds
+   the sole and exclusive right to sell, license, or commercialize NusaPOS.
+   (DILARANG menjual, menjual ulang, menyewakan, mensublisensikan, atau
+   mengomersialkan perangkat lunak, kode sumber, maupun APK dalam bentuk apa
+   pun tanpa persetujuan tertulis. HAK JUAL EKSKLUSIF: Hanya Noor Haqim /
+   NusaPOS yang berhak menjual atau melisensikan secara komersial.)
+d) Remove, alter, or obscure any copyright notice, license text, or original
+   author attribution (NusaPOS / Noor Haqim / eight studio).
+   (DILARANG menghapus atau mengubah pemberitahuan hak cipta dan atribusi
+   pemilik asli NusaPOS / Noor Haqim / eight studio.)
 
 ================================================================================
 3. EXCLUDED ASSETS & CREDENTIALS (PEMISAHAN ASET & KREDENSIAL)
 ================================================================================
-This license applies ONLY to the source code expressly published in this
-repository. The following items are strictly EXCLUDED and remain the exclusive
-property of their respective owners:
-- Third-party or owner API keys, OAuth Client IDs/Secrets, and payment gateway
-  webhooks/credentials.
-- Android release signing keystores, certificates, and store publishing keys.
-- Any separate commercial, enterprise, or Pro add-on modules not included in
-  this repository.
-(Kunci API, webhook payment gateway, keystore signing, dan modul komersial/pro
-terpisah tidak tercakup dalam lisensi ini.)
+All API keys, OAuth Client IDs/Secrets, payment gateway webhooks/credentials,
+Android release signing keystores, certificates, store publishing keys, brand
+trademarks, and any separate commercial/Pro modules remain the exclusive
+property of Noor Haqim (NusaPOS / eight studio) and are not granted under this
+license.
 
 ================================================================================
 4. DISCLAIMER OF WARRANTY & LIMITATION OF LIABILITY ("AS IS")
@@ -64,11 +69,11 @@ terpisah tidak tercakup dalam lisensi ini.)
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS (NUSAPOS / NOOR HAQIM) BE LIABLE FOR ANY CLAIM,
-DAMAGES, DATA LOSS, OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT,
-OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE
-OR OTHER DEALINGS IN THE SOFTWARE.
+AUTHORS OR COPYRIGHT HOLDERS (NOOR HAQIM / NUSAPOS / EIGHT STUDIO) BE LIABLE
+FOR ANY CLAIM, DAMAGES, DATA LOSS, OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 (Perangkat lunak ini disediakan "SEBAGAIMANA ADANYA" / "AS IS" tanpa jaminan
-apa pun. Pembuat dan pemegang hak cipta tidak bertanggung jawab atas klaim,
-kerugian bisnis, atau kehilangan data akibat penggunaan perangkat lunak ini.)
+apa pun. Pemegang hak cipta tidak bertanggung jawab atas klaim, kerugian
+bisnis, atau kehilangan data akibat penggunaan perangkat lunak ini.)
