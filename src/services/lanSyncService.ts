@@ -2,6 +2,9 @@ import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor
 import type { DatabaseAdapter } from '../db/DatabaseAdapter';
 import type { StoredProduct, StoredTransaction } from '../db/types';
 import type { BranchInventoryRecord, StockLedgerEntry } from '../types/pos';
+import type { VeloFlowDataset } from '../types/veloFlow';
+import { VELO_FLOW_SETTING_KEY } from '../types/veloFlow';
+import { mergeVeloFlowDatasets } from '../utils/veloFlowEngine';
 import { buildBranchInventoryKey } from '../utils/branchIdentity';
 
 export interface LanSyncPacket {
@@ -10,13 +13,14 @@ export interface LanSyncPacket {
   deviceId: string;
   branchId: string;
   scope: 'branch' | 'all';
-  kind: 'checkout' | 'stock' | 'product' | 'cancel';
+  kind: 'checkout' | 'stock' | 'product' | 'cancel' | 'velo';
   sentAt: number;
   products?: StoredProduct[];
   deletedProductIds?: string[];
   branchInventory?: BranchInventoryRecord[];
   transaction?: StoredTransaction | null;
   ledgerEntries?: StockLedgerEntry[];
+  veloFlow?: VeloFlowDataset;
 }
 
 export interface LanSyncApplyResult {
@@ -175,6 +179,17 @@ export async function applyIncomingLanSyncPacket(
   let updatedProducts = 0;
   let updatedInventory = 0;
   let addedTransactions = 0;
+  let updatedVeloFlow = false;
+
+  if (packet.veloFlow && typeof packet.veloFlow === 'object') {
+    const localRec = await db.get<{ key: string; value: unknown }>('settings', VELO_FLOW_SETTING_KEY);
+    const mergedVelo = mergeVeloFlowDatasets(localRec?.value, packet.veloFlow);
+    await db.put('settings', { key: VELO_FLOW_SETTING_KEY, value: mergedVelo });
+    updatedVeloFlow = true;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('nusapos:velo-flow-updated'));
+    }
+  }
 
   if (Array.isArray(packet.products) && packet.products.length > 0) {
     const localProds = await db.getAll<StoredProduct>('products');

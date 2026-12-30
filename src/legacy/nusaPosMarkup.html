@@ -419,6 +419,30 @@
                     <button onclick="app.switchAdminTab('branch_monitor')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-branch_monitor">
                         <i class="fa-solid fa-satellite-dish w-5 text-center text-blue-600"></i> <span class="sidebar-text">Pantau Cabang</span>
                     </button>
+                    <div class="space-y-1" id="velo-dropdown-wrapper">
+                        <button type="button" onclick="app.toggleVeloDropdown()" class="admin-nav-group-btn w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left cursor-pointer" id="btn-velo-dropdown" aria-expanded="false" aria-controls="velo-dropdown-menu" title="Manajemen Bahan & HPP">
+                            <i class="fa-solid fa-layer-group w-5 text-center text-blue-600"></i>
+                            <span class="sidebar-text flex-1">Bahan &amp; HPP</span>
+                            <i id="velo-dropdown-chevron" class="fa-solid fa-chevron-down text-[11px] text-gray-400 transition-transform duration-200 sidebar-text"></i>
+                        </button>
+                        <div id="velo-dropdown-menu" class="velo-submenu hidden pl-3 pr-1 py-1 ml-5 border-l-2 border-blue-100 space-y-0.5">
+                            <button type="button" onclick="app.switchAdminTab('velo_ingredients')" class="admin-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left cursor-pointer" id="tab-btn-velo_ingredients" title="Database Bahan">
+                                <i class="fa-solid fa-boxes-stacked w-4 text-center"></i> <span class="sidebar-text">Database Bahan</span>
+                            </button>
+                            <button type="button" onclick="app.switchAdminTab('velo_recipes')" class="admin-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left cursor-pointer" id="tab-btn-velo_recipes" title="Resep & HPP">
+                                <i class="fa-solid fa-utensils w-4 text-center"></i> <span class="sidebar-text">Resep &amp; HPP</span>
+                            </button>
+                            <button type="button" onclick="app.switchAdminTab('velo_forecast')" class="admin-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left cursor-pointer" id="tab-btn-velo_forecast" title="Ramal Belanja">
+                                <i class="fa-solid fa-wand-magic-sparkles w-4 text-center"></i> <span class="sidebar-text">Ramal</span>
+                            </button>
+                            <button type="button" onclick="app.switchAdminTab('velo_valuation')" class="admin-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left cursor-pointer" id="tab-btn-velo_valuation" title="Valuasi Aset">
+                                <i class="fa-solid fa-vault w-4 text-center"></i> <span class="sidebar-text">Valuasi Aset</span>
+                            </button>
+                            <button type="button" onclick="app.switchAdminTab('velo_profit')" class="admin-nav-item w-full flex items-center gap-2.5 px-2.5 py-2 text-xs font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left cursor-pointer" id="tab-btn-velo_profit" title="Keuntungan">
+                                <i class="fa-solid fa-sack-dollar w-4 text-center"></i> <span class="sidebar-text">Keuntungan</span>
+                            </button>
+                        </div>
+                    </div>
                     <div class="pt-4 mt-4 border-t border-gray-100">
                         <p class="px-3 text-[10px] font-bold text-gray-400 uppercase mb-2 section-label tracking-wider">Pengaturan</p>
                         <button onclick="app.switchAdminTab('settings_store')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-settings_store">
@@ -429,6 +453,9 @@
                         </button>
                         <button onclick="app.switchAdminTab('storage')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-storage">
                             <i class="fa-solid fa-database w-5 text-center"></i> <span class="sidebar-text">Penyimpanan &amp; Backup</span>
+                        </button>
+                        <button onclick="app.switchAdminTab('guide')" class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors text-left" id="tab-btn-guide">
+                            <i class="fa-solid fa-book-open w-5 text-center text-blue-600"></i> <span class="sidebar-text">Panduan</span>
                         </button>
                     </div>
                 </nav>
@@ -842,6 +869,11 @@
                     <input type="text" id="input-prod-name" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm">
                 </div>
 
+                <div>
+                    <label class="block text-xs font-bold text-gray-500 mb-1" for="input-prod-description">Deskripsi Produk / Label (Opsional)</label>
+                    <textarea id="input-prod-description" rows="2" placeholder="Contoh: 250ml Dingin / Kemasan Box" class="w-full p-2.5 bg-gray-50 rounded-lg border border-gray-200 focus:ring-2 focus:ring-blue-500 outline-none text-sm resize-none"></textarea>
+                </div>
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
                         <label class="block text-xs font-bold text-gray-500 mb-1" for="input-prod-category">Kategori <span class="text-red-500">*</span></label>
@@ -1187,6 +1219,14 @@
             </button>
         </div>
         
+        <div class="w-full mb-4 shrink-0">
+            <div class="flex items-center justify-between mb-1">
+                <label for="label-desc-input" class="text-xs font-bold text-gray-600">Deskripsi Label (Otomatis Tersimpan)</label>
+                <span id="label-desc-save-badge" class="text-[10px] font-bold text-emerald-600 hidden">Tersimpan</span>
+            </div>
+            <input type="text" id="label-desc-input" oninput="app.updateCurrentLabelDescription(this.value)" placeholder="Ketik deskripsi item untuk label barcode..." class="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none">
+        </div>
+
         <div class="border-2 border-dashed border-gray-300 rounded-lg p-2 mb-6 bg-gray-50 flex justify-center w-full shrink-0">
             <img id="label-preview-img" class="shadow-sm border border-gray-200 max-w-full h-auto object-contain bg-white" src="">
         </div>

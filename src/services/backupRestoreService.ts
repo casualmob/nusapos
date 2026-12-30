@@ -41,6 +41,8 @@ import {
   GOOGLE_DRIVE_LINK_SETTING_KEY,
   saveGoogleDriveLinkConnected,
 } from './googleAccountLinker';
+import { VELO_FLOW_SETTING_KEY } from '../types/veloFlow';
+import { mergeVeloFlowDatasets } from '../utils/veloFlowEngine';
 import {
   buildBackupFileName,
   downloadDriveBackupFile,
@@ -1510,6 +1512,15 @@ export async function restoreBackupPackage(
         protectedSettingKeys.has(s.key) ||
         s.key.startsWith('menu_image_cache_v1::')
       ) {
+        continue;
+      }
+      if (isMergeMode && s.key === VELO_FLOW_SETTING_KEY) {
+        const localVelo = await db.get<SettingRecord>('settings', VELO_FLOW_SETTING_KEY);
+        const mergedVelo = mergeVeloFlowDatasets(localVelo?.value, s.value);
+        await db.put('settings', {
+          key: VELO_FLOW_SETTING_KEY,
+          value: mergedVelo,
+        });
         continue;
       }
       if (isMergeMode && s.key === 'app_settings') {

@@ -51,6 +51,7 @@ CREATE INDEX IF NOT EXISTS idx_stores_branch_id ON stores(branch_id);
 CREATE TABLE IF NOT EXISTS products (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
   barcode TEXT NOT NULL DEFAULT '',
   category TEXT NOT NULL DEFAULT 'Umum',
   price REAL NOT NULL DEFAULT 0,

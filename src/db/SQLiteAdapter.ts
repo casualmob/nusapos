@@ -251,6 +251,9 @@ export class SQLiteAdapter implements DatabaseAdapter {
         if (!prodColNames.has('cost_price')) {
           await this.driver.execute('ALTER TABLE products ADD COLUMN cost_price REAL NOT NULL DEFAULT 0');
         }
+        if (!prodColNames.has('description')) {
+          await this.driver.execute("ALTER TABLE products ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+        }
         if (!prodColNames.has('image_drive_file_id')) {
           await this.driver.execute('ALTER TABLE products ADD COLUMN image_drive_file_id TEXT NULL');
         }
@@ -362,6 +365,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
     return {
       id: String(r.id),
       name: String(r.name),
+      description: r.description == null ? '' : String(r.description),
       barcode: String(r.barcode ?? ''),
       category: String(r.category ?? 'Umum'),
       price: Number(r.price ?? 0),
@@ -612,11 +616,12 @@ export class SQLiteAdapter implements DatabaseAdapter {
         const costPrice = Number.isFinite(rawCost) && rawCost > 0 ? rawCost : 0;
         await this.driver.run(
           `INSERT INTO products (
-            id, name, barcode, category, price, cost_price, image_drive_file_id, image_drive_url, image_updated_at,
+            id, name, description, barcode, category, price, cost_price, image_drive_file_id, image_drive_url, image_updated_at,
             stock, store_id, branch_id, branch, version, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ON CONFLICT(id) DO UPDATE SET
             name = excluded.name,
+            description = excluded.description,
             barcode = excluded.barcode,
             category = excluded.category,
             price = excluded.price,
@@ -633,6 +638,7 @@ export class SQLiteAdapter implements DatabaseAdapter {
           [
             String(p.id),
             String(p.name ?? ''),
+            String(p.description ?? ''),
             String(p.barcode ?? ''),
             String(p.category ?? 'Umum'),
             Number(p.price ?? 0),

@@ -36,6 +36,7 @@ export const NUSAPOS_SQLITE_DDL_STATEMENTS: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS products (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
     barcode TEXT NOT NULL DEFAULT '',
     category TEXT NOT NULL DEFAULT 'Umum',
     price REAL NOT NULL DEFAULT 0,

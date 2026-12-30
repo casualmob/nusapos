@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Environment & Secrets
+.env
+.env.*
+*.keystore
+*.jks
+*.p12
+credentials*.json
+service-account*.json
+
+# Build Outputs
+dist/
+dist-ssr/
+*.local
+android/app/build/
+android/.gradle/
+android/build/
+
+# Logs & OS
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

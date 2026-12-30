@@ -122,6 +122,7 @@ export interface NusaPosBackupPackage {
   /** Permanent canonical branch_id for branch-scoped backups, or primary branch_id for full DB. */
   branchId: string;
   branchName: string;
+  deviceId?: string;
   scope: BackupScope;
   createdAt: string;
   createdByGoogleEmail: string | null;

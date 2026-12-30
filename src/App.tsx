@@ -27,6 +27,8 @@ import {
   type PreverifiedGoogleAuthPayload,
 } from './components/OnboardingSetupModal';
 import { AdminBranchMonitorPage } from './components/AdminBranchMonitorPage';
+import { AdminVeloFlowPage } from './components/AdminVeloFlowPage';
+import { isVeloAdminTab, type VeloAdminTab } from './types/veloFlow';
 import type { StoredTransaction } from './db/types';
 import type { GoogleDriveLinkState } from './types/googleDrive';
 import {
@@ -139,6 +141,14 @@ export default function App() {
   const [driveInitialTab, setDriveInitialTab] = useState<GoogleDriveModalTab>('backup');
   const [pacedSyncProgress, setPacedSyncProgress] = useState<PacedSyncProgress | null>(null);
   const [branchMonitorMountNode, setBranchMonitorMountNode] = useState<HTMLElement | null>(null);
+  const [veloFlowMount, setVeloFlowMount] = useState<{
+    tab: VeloAdminTab;
+    node: HTMLElement;
+  } | null>(null);
+  const scheduleDriveSyncRef = useRef<() => void>(() => {});
+  const broadcastLanRef = useRef<
+    (payload: Omit<LanSyncPacket, 'v' | 'deviceId' | 'sentAt'>) => void
+  >(() => {});
   const [driveSession, setDriveSession] = useState<ActiveSessionContext>({
     role: 'cashier',
     branchId: null,
@@ -318,6 +328,11 @@ export default function App() {
       },
       onAdminTabChanged: (tab: string, mountNode: HTMLElement | null) => {
         setBranchMonitorMountNode(tab === 'branch_monitor' ? mountNode : null);
+        if (isVeloAdminTab(tab) && mountNode) {
+          setVeloFlowMount({ tab, node: mountNode });
+        } else {
+          setVeloFlowMount(null);
+        }
       },
       openRegister: () => {
         setPreverifiedAuth(null);
@@ -361,6 +376,9 @@ export default function App() {
       nativeBluetoothPrinter: NativeBluetoothPrinter,
       nativeImagePicker: NativeImagePicker,
     };
+
+    scheduleDriveSyncRef.current = googleDriveBridge.scheduleDriveSync;
+    broadcastLanRef.current = googleDriveBridge.broadcastLanUpdate;
 
     const localDeviceId = authClient.getOrCreateDeviceId();
     let stopLanListener: (() => Promise<void>) | null = null;
@@ -691,6 +709,17 @@ export default function App() {
             }}
           />,
           branchMonitorMountNode
+        )}
+      {dbAdapterRef.current &&
+        veloFlowMount &&
+        createPortal(
+          <AdminVeloFlowPage
+            dbAdapter={dbAdapterRef.current}
+            activeTab={veloFlowMount.tab}
+            onScheduleDriveSync={() => scheduleDriveSyncRef.current()}
+            onBroadcastLan={(payload) => broadcastLanRef.current(payload)}
+          />,
+          veloFlowMount.node
         )}
     </>
   );

@@ -371,7 +371,9 @@ input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin
 #admin-sidebar { transition: width 0.3s ease, transform 0.3s ease; }
 .sidebar-text { transition: opacity 0.2s ease; white-space: nowrap; overflow: hidden; }
 .sidebar-minimized .sidebar-text { opacity: 0; width: 0; display: none; }
-.sidebar-minimized .admin-nav-item { padding-left: 0; padding-right: 0; justify-content: center; }
+.sidebar-minimized .admin-nav-item,
+.sidebar-minimized .admin-nav-group-btn { padding-left: 0; padding-right: 0; justify-content: center; }
+.sidebar-minimized .velo-submenu { margin-left: 0; padding-left: 0; padding-right: 0; border-left: none; }
 .sidebar-minimized #admin-sidebar-header h2 { display: none; }
 .sidebar-minimized .section-label { display: none; }
 

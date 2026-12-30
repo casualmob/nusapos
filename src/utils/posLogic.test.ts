@@ -19,6 +19,13 @@ import {
   verifyBranchPassword,
 } from './posLogic';
 import type { CartItem, Product, StoreBranch, Transaction, Voucher } from '../types/pos';
+import {
+  buildProductExcelTemplateBytes,
+  parseProductExcelBytes,
+  parseSpreadsheetFile,
+} from './veloSpreadsheet';
+import { buildClonedVeloDataForTargetBranch } from '../services/veloFlowService';
+import { createEmptyVeloFlowDataset } from './veloFlowEngine';
 
 const sampleProducts: Product[] = [
   {
@@ -626,6 +633,96 @@ test('evaluateBlackoutCheckoutGuard enforces single primary cashier during offli
     primaryBlackoutDeviceId: undefined,
   });
   assert.equal(singleCashierOffline.allowed, true);
+});
+
+test('generateProductCsvTemplate includes Deskripsi and parseProductCsv supports both 7-column and legacy 6-column CSV', () => {
+  const template = generateProductCsvTemplate();
+  const lines = template.split('\n');
+  assert.match(lines[0], /Deskripsi/);
+
+  const parsedTemplate = parseProductCsv(template, []);
+  assert.equal(parsedTemplate.skipped, 0);
+  assert.equal(parsedTemplate.imported.length >= 1, true);
+  assert.equal(typeof parsedTemplate.imported[0].description, 'string');
+  assert.ok((parsedTemplate.imported[0].description || '').length > 0);
+
+  const legacyCsv = [
+    'Nama,Barcode,Kategori,Harga,Stok,Cabang',
+    'Teh Tarik,8991234567890,Minuman,12000,15,all',
+  ].join('\n');
+  const parsedLegacy = parseProductCsv(legacyCsv, []);
+  assert.equal(parsedLegacy.skipped, 0);
+  assert.equal(parsedLegacy.imported.length, 1);
+  assert.equal(parsedLegacy.imported[0].name, 'Teh Tarik');
+  assert.equal(parsedLegacy.imported[0].description, '');
+});
+
+test('buildProductExcelTemplateBytes and parseProductExcelBytes round-trip .xlsx with Deskripsi and reject CSV', async () => {
+  const xlsxBytes = buildProductExcelTemplateBytes();
+  assert.equal(xlsxBytes[0], 0x50);
+  assert.equal(xlsxBytes[1], 0x4b);
+
+  const parsed = await parseProductExcelBytes(xlsxBytes, []);
+  assert.equal(parsed.skipped, 0);
+  assert.equal(parsed.imported.length, 1);
+  assert.equal(parsed.imported[0].name, 'Kopi Susu Gula Aren');
+  assert.equal(parsed.imported[0].description, 'Cup 250ml, Dingin');
+  assert.equal(parsed.imported[0].barcode, '8991234567890');
+  assert.equal(parsed.imported[0].price, 18000);
+  assert.equal(parsed.imported[0].stock, 25);
+
+  const fakeCsvBytes = new TextEncoder().encode('Nama,Harga\nKopi,10000');
+  await assert.rejects(() => parseProductExcelBytes(fakeCsvBytes, []), /Excel \(\.xlsx\)/);
+
+  const fakeCsvFile = new File(['Nama,Harga\nKopi,10000'], 'produk.csv', { type: 'text/csv' });
+  await assert.rejects(() => parseSpreadsheetFile(fakeCsvFile), /Excel \(\.xlsx\)/);
+});
+
+test('buildClonedVeloDataForTargetBranch clones ingredients & recipes to target branch without mutating source', () => {
+  const base = createEmptyVeloFlowDataset(1000);
+  const srcIng = {
+    id: 'ing-src-1',
+    kode: 'B01',
+    tenant: 'CABANG A',
+    nama: 'Susu UHT',
+    kategori: 'Minuman & Susu',
+    harga_beli: 20000,
+    satuan_beli: 'Liter',
+    konversi: 1000,
+    satuan_pakai: 'Mililiter',
+    stok: 5000,
+  };
+  const srcRec = {
+    id: 'rec-src-1',
+    tenant: 'CABANG A',
+    nama: 'Kopi Susu',
+    recipe: [{ id: 'ing-src-1', nama: 'Susu UHT', qty: 150, unit: 'Mililiter' }],
+    additionalCosts: [],
+    margin: 45,
+    fixedPrice: 18000,
+    linkedPosProductId: 'PRD-OLD-A',
+  };
+  base.ingredients.push(srcIng);
+  base.recipes.push(srcRec);
+
+  const res = buildClonedVeloDataForTargetBranch({
+    existingDataset: base,
+    pulledIngredients: [srcIng],
+    pulledRecipes: [srcRec],
+    targetBranchLabel: 'CABANG B',
+    copyStock: false,
+  });
+
+  assert.equal(res.addedIngredients, 1);
+  assert.equal(res.addedRecipes, 1);
+  const clonedIng = res.nextDataset.ingredients.find((i) => i.tenant === 'CABANG B');
+  const clonedRec = res.nextDataset.recipes.find((r) => r.tenant === 'CABANG B');
+  assert.ok(clonedIng);
+  assert.ok(clonedRec);
+  assert.equal(clonedIng?.stok, 0);
+  assert.notEqual(clonedIng?.id, srcIng.id);
+  assert.equal(clonedRec?.recipe[0]?.id, clonedIng?.id);
+  assert.equal(clonedRec?.linkedPosProductId, undefined);
 });
 
 

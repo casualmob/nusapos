@@ -1,4 +1,6 @@
 import type { NusaPosBackupPackage } from '../types/googleDrive';
+import { VELO_FLOW_SETTING_KEY } from '../types/veloFlow';
+import { getProductFinancials, normalizeVeloFlowDataset } from './veloFlowEngine';
 
 export interface SpreadsheetSheet {
   name: string;
@@ -428,7 +430,7 @@ export function buildBackupSpreadsheetSheets(
     }),
   ];
 
-  return [
+  const baseSheets: SpreadsheetSheet[] = [
     {
       name: 'Ringkasan',
       headers: ['Keterangan', 'Nilai'],
@@ -514,6 +516,70 @@ export function buildBackupSpreadsheetSheets(
       rows: customerAndShiftRows,
     },
   ];
+
+  const veloSetting = (payload.settings || []).find((s) => s.key === VELO_FLOW_SETTING_KEY);
+  if (veloSetting?.value) {
+    const veloData = normalizeVeloFlowDataset(veloSetting.value);
+    if (veloData.ingredients.length > 0 || veloData.recipes.length > 0) {
+      baseSheets.push({
+        name: 'Bahan_Baku',
+        headers: [
+          'Kode',
+          'Cabang',
+          'Nama Bahan',
+          'Kategori',
+          'Harga Beli (Rp)',
+          'Satuan Beli',
+          'Konversi',
+          'Satuan Pakai',
+          'Stok',
+          'Nilai Aset (Rp)',
+        ],
+        rows: veloData.ingredients.map((ing) => {
+          const unitCost = ing.konversi > 0 ? ing.harga_beli / ing.konversi : ing.harga_beli;
+          return [
+            ing.kode,
+            ing.tenant || 'GENERAL',
+            ing.nama,
+            ing.kategori,
+            Number(ing.harga_beli || 0),
+            ing.satuan_beli,
+            Number(ing.konversi || 1),
+            ing.satuan_pakai,
+            Number(ing.stok || 0),
+            Math.round(Math.max(0, Number(ing.stok || 0)) * unitCost),
+          ];
+        }),
+      });
+
+      baseSheets.push({
+        name: 'Resep_HPP',
+        headers: [
+          'Cabang',
+          'Nama Menu',
+          'Jumlah Bahan',
+          'Total HPP (Rp)',
+          'Harga Jual (Rp)',
+          'Profit / Porsi (Rp)',
+          'Margin (%)',
+        ],
+        rows: veloData.recipes.map((rec) => {
+          const fin = getProductFinancials(rec, veloData.ingredients);
+          return [
+            rec.tenant || 'GENERAL',
+            rec.nama,
+            (rec.recipe || []).length,
+            Math.round(fin.totalHPP),
+            Math.round(fin.hargaJual),
+            Math.round(fin.profit),
+            Number(fin.grossMarginPct.toFixed(1)),
+          ];
+        }),
+      });
+    }
+  }
+
+  return baseSheets;
 }
 
 export function buildSpreadsheetFileName(

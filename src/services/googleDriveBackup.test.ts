@@ -2582,6 +2582,7 @@ test('GDRV-35: syncMenuImagesWithGoogleDrive uploads local WebP to Drive, update
     costPrice: 9000,
     stock: 20,
     storeId: 'all',
+    version: 1,
     updatedAt: 1000,
   };
   await devA.put('products', prodBase);
@@ -2628,7 +2629,7 @@ test('GDRV-35: syncMenuImagesWithGoogleDrive uploads local WebP to Drive, update
       const fid = match ? decodeURIComponent(match[1]) : '';
       const file = driveFiles.get(fid);
       if (!file || !file.bytes) return new Response('Not found', { status: 404 });
-      return new Response(file.bytes, { status: 200, headers: { 'Content-Type': 'image/webp' } });
+      return new Response(Buffer.from(file.bytes), { status: 200, headers: { 'Content-Type': 'image/webp' } });
     }
     return new Response('{}', { status: 200 });
   };
@@ -2672,6 +2673,7 @@ test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate
     costPrice: 2000,
     stock: 20,
     storeId: 'all',
+    version: 1,
     updatedAt: 1000,
   };
   const p2: StoredProduct = {
@@ -2683,6 +2685,7 @@ test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate
     costPrice: 7000,
     stock: 20,
     storeId: 'all',
+    version: 1,
     updatedAt: 1000,
   };
   for (const d of [devA, devB]) {
@@ -2715,6 +2718,7 @@ test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate
     branchKey: 'pusat',
     cashier: 'Admin',
     terminalId: 'K01',
+    note: 'Forced stock set',
   });
   assert.equal(delRes.ok, true);
 
@@ -2728,6 +2732,7 @@ test('GDRV-36: Product deletion and Admin forced stock set on Device A propagate
     branchKey: 'pusat',
     cashier: 'Admin',
     terminalId: 'K01',
+    note: 'Forced stock set',
   });
   assert.equal(setRes.ok, true);
 
@@ -2995,6 +3000,7 @@ test('GDRV-38: Deleting a product on Device A is NEVER resurrected by pull-befor
     branchKey: 'pusat',
     cashier: 'Admin',
     terminalId: 'K01',
+    note: 'Forced stock set',
   });
   assert.equal(delRes.ok, true);
 
@@ -3098,7 +3104,7 @@ test('GDRV-40: Admin selectAuthoritativeBackupsForMerge pulls latest LIVE backup
       createdTime: '2026-12-22T01:00:00Z',
       modifiedTime: '2026-12-22T01:00:00Z',
       size: 500,
-      appProperties: { nusaposBackup: 'true', scope: 'full_database', branchId: 'store_pusat', deviceId: 'DEV-ADM' },
+      appProperties: { nusaposBackup: 'true', scope: 'full_database' as const, branchId: 'store_pusat', deviceId: 'DEV-ADM' },
     },
     {
       id: 'pusat-1',
@@ -3106,7 +3112,7 @@ test('GDRV-40: Admin selectAuthoritativeBackupsForMerge pulls latest LIVE backup
       createdTime: '2026-12-22T01:01:00Z',
       modifiedTime: '2026-12-22T01:01:00Z',
       size: 200,
-      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'store_pusat', deviceId: 'DEV-1' },
+      appProperties: { nusaposBackup: 'true', scope: 'branch' as const, branchId: 'store_pusat', deviceId: 'DEV-1' },
     },
     {
       id: 'cabang-b-1',
@@ -3114,7 +3120,7 @@ test('GDRV-40: Admin selectAuthoritativeBackupsForMerge pulls latest LIVE backup
       createdTime: '2026-12-22T01:02:00Z',
       modifiedTime: '2026-12-22T01:02:00Z',
       size: 220,
-      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'br_cabang_b', deviceId: 'DEV-2' },
+      appProperties: { nusaposBackup: 'true', scope: 'branch' as const, branchId: 'br_cabang_b', deviceId: 'DEV-2' },
     },
     {
       id: 'cabang-b-admin-push',
@@ -3122,7 +3128,7 @@ test('GDRV-40: Admin selectAuthoritativeBackupsForMerge pulls latest LIVE backup
       createdTime: '2026-12-22T01:00:05Z',
       modifiedTime: '2026-12-22T01:00:05Z',
       size: 200,
-      appProperties: { nusaposBackup: 'true', scope: 'branch', branchId: 'br_cabang_b', deviceId: 'admin_push' },
+      appProperties: { nusaposBackup: 'true', scope: 'branch' as const, branchId: 'br_cabang_b', deviceId: 'admin_push' },
     },
   ];
 

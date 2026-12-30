@@ -612,11 +612,11 @@ export function reconcileBranchInventory(
 }
 
 export function generateProductCsvTemplate(): string {
-  const headers = ['Barcode', 'Nama Produk', 'Kategori', 'Harga', 'Stok', 'Cabang'];
+  const headers = ['Barcode', 'Nama Produk', 'Deskripsi', 'Kategori', 'Harga', 'Stok', 'Cabang'];
   const rows = [
-    ['8991002101015', 'Kopi Susu Gula Aren', 'Minuman', '18000', '50', 'all'],
-    ['8991002101022', 'Nasi Goreng Kampung', 'Makanan', '25000', '', 'all'],
-    ['8991002101039', 'Air Mineral 600ml', 'Minuman', '5000', '120', 'all'],
+    ['8991002101015', 'Kopi Susu Gula Aren', '250ml Dingin / Gula Aren Asli', 'Minuman', '18000', '50', 'all'],
+    ['8991002101022', 'Nasi Goreng Kampung', 'Pedas Sedang + Telur Mata Sapi', 'Makanan', '25000', '', 'all'],
+    ['8991002101039', 'Air Mineral 600ml', 'Botol 600ml', 'Minuman', '5000', '120', 'all'],
   ];
   return '\uFEFF' + [headers.join(';'), ...rows.map((r) => r.join(';'))].join('\r\n');
 }
@@ -640,14 +640,18 @@ export function parseProductCsv(
     return idx >= 0 ? idx : fallback;
   };
 
-  // Supports both "Barcode;Nama;Kategori;Harga;Stok;Cabang" and legacy "Nama,Barcode,Kategori,Harga,Stok"
+  // Supports both "Barcode;Nama;Deskripsi;Kategori;Harga;Stok;Cabang" and legacy 6-col formats
   const barcodeFirst = headers[0]?.includes('barcode') || headers[0]?.includes('kode');
   const idxBarcode = findIdx(['barcode', 'kode'], barcodeFirst ? 0 : 1);
   const idxName = findIdx(['nama', 'name', 'produk'], barcodeFirst ? 1 : 0);
-  const idxCategory = findIdx(['kategori', 'category'], 2);
-  const idxPrice = findIdx(['harga', 'price'], 3);
-  const idxStock = findIdx(['stok', 'stock'], 4);
-  const idxStore = findIdx(['cabang', 'store'], 5);
+  const idxDescription = headers.findIndex((h) =>
+    ['deskripsi', 'description', 'desc', 'keterangan'].some((k) => h.includes(k))
+  );
+  const hasDescCol = idxDescription >= 0;
+  const idxCategory = findIdx(['kategori', 'category'], hasDescCol ? 3 : 2);
+  const idxPrice = findIdx(['harga', 'price'], hasDescCol ? 4 : 3);
+  const idxStock = findIdx(['stok', 'stock'], hasDescCol ? 5 : 4);
+  const idxStore = findIdx(['cabang', 'store'], hasDescCol ? 6 : 5);
 
   const existingBarcodes = new Set(
     existingProducts.map((p) => p.barcode.trim()).filter((b) => b.length > 0)
@@ -670,6 +674,7 @@ export function parseProductCsv(
       continue;
     }
 
+    const description = idxDescription >= 0 ? (cols[idxDescription] || '').trim() : '';
     const category = cols[idxCategory] || 'Umum';
     const rawPrice = (cols[idxPrice] || '0').replace(/[^0-9.-]/g, '');
     const price = Math.max(0, Number.parseFloat(rawPrice) || 0);
@@ -684,6 +689,7 @@ export function parseProductCsv(
     imported.push({
       id: `PRD-${now}-${i}`,
       name,
+      description,
       barcode,
       category,
       price,

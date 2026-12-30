@@ -8,6 +8,10 @@ import {
   loadMenuImageCacheMap,
   saveMenuImageToLocalCache,
 } from '../services/menuImageSyncService';
+import {
+  downloadProductExcelTemplate,
+  parseProductExcelFile,
+} from '../utils/veloSpreadsheet';
 
 /** @param {Record<string, any>} [deps] */
 export function initOriginalNusaPos(deps = {}) {
@@ -225,15 +229,20 @@ const ESCPOS = {
         if(headerMsg) text(headerMsg + "\n");
         text("--------------------------------\n");
         
+        const orderTypes = Array.from(new Set((trx.items || []).map(it => String(it.orderType || 'dine-in').toLowerCase().includes('take') ? 'TAKE AWAY' : 'DINE IN')));
+        const orderTypeSummary = orderTypes.join(' & ') || 'DINE IN';
+
         add(this.LEFT); 
         text(`ID: ${trx.id}\n`); 
         text(`Tgl: ${new Date(trx.date).toLocaleString('id-ID')}\n`);
+        text(`Tipe: ${orderTypeSummary}\n`);
         text("--------------------------------\n");
         
         if (trx.items && Array.isArray(trx.items)) {
              trx.items.forEach(item => {
                 const total = ((item.price || 0) * (item.qty || 0)) - (item.voucher || 0);
-                text(`${item.name.substring(0,32)}\n`);
+                const taSuffix = item.orderType === 'take-away' ? ' [TA]' : '';
+                text(`${(item.name + taSuffix).substring(0,32)}\n`);
                 let infoLeft = `${item.qty}x`;
                 if (item.qty > 1) infoLeft += ` @${(item.price || 0).toLocaleString()}`;
                 textRight(infoLeft, total.toLocaleString());
@@ -294,7 +303,8 @@ const ESCPOS = {
         text(`Waktu: ${new Date(trx.date).toLocaleTimeString('id-ID')}\n`);
         
         add(this.BOLD_ON);
-        const typeOrder = (trx.items[0]?.orderType || 'Dine-In').toUpperCase();
+        const kitchenOrderTypes = Array.from(new Set((trx.items || []).map(it => String(it.orderType || 'dine-in').toLowerCase().includes('take') ? 'TAKE AWAY' : 'DINE IN')));
+        const typeOrder = kitchenOrderTypes.join(' & ') || 'DINE IN';
         text(`TIPE: ${typeOrder}\n`);
         add(this.BOLD_OFF);
         
@@ -695,10 +705,15 @@ const BLE = {
                 lowStockPage: 1,
                 lowStockFilterMode: 'all',
                 lowStockSearch: '',
+                veloLowStockPage: 1,
+                veloLowStockFilterMode: 'all',
+                veloLowStockSearch: '',
+                veloFlowIngredients: [],
                 reportFilter: { startDate: '', endDate: '', storeId: 'all' },
                 historyPage: 1,
                 reportPage: 1,
                 productsPage: 1,
+                productsPageSize: 10,
                 productsSearch: '',
                 productsBranchFilter: 'all',
                 approvalPage: 1,
@@ -3850,6 +3865,9 @@ async uploadPendingData(options = {}) {
                                 : normBranch(t?.branch) === currentBranchKey
                         );
                         this.filterProducts();
+                        try {
+                            window.dispatchEvent(new CustomEvent('nusapos:velo-flow-updated'));
+                        } catch (_) {}
                         if (this.state.currentMode === 'admin') {
                             if (this.state.adminTab === 'dashboard') {
                                 this.switchAdminTab('dashboard', { fromBack: true });
@@ -3898,19 +3916,64 @@ async uploadPendingData(options = {}) {
                 return `${prefix}-${term}-${dateStr}-${timeStr}-${random}`; 
             },
 
-            setOrderType(type) {
-                this.state.orderType = type;
-                const btnDine = document.getElementById('btn-dine-in'); const btnTake = document.getElementById('btn-take-away');
-                if (btnDine && btnTake) { 
-                    btnDine.className = type === 'dine-in' ? 'flex-1 py-1.5 text-xs font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all whitespace-nowrap' : 'flex-1 py-1.5 text-xs font-bold rounded-md text-gray-500 hover:text-gray-700 transition-all hover:bg-gray-200';
-                    btnTake.className = type === 'take-away' ? 'flex-1 py-1.5 text-xs font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all whitespace-nowrap' : 'flex-1 py-1.5 text-xs font-bold rounded-md text-gray-500 hover:text-gray-700 transition-all hover:bg-gray-200';
+            syncOrderTypeButtonsUI(type) {
+                const btnDine = document.getElementById('btn-dine-in');
+                const btnTake = document.getElementById('btn-take-away');
+                if (btnDine && btnTake) {
+                    btnDine.className = type === 'dine-in'
+                        ? 'flex-1 py-1.5 text-xs font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all whitespace-nowrap cursor-pointer'
+                        : 'flex-1 py-1.5 text-xs font-bold rounded-md text-gray-500 hover:text-gray-700 transition-all hover:bg-gray-200 whitespace-nowrap cursor-pointer';
+                    btnTake.className = type === 'take-away'
+                        ? 'flex-1 py-1.5 text-xs font-bold rounded-md bg-white text-blue-600 shadow-sm transition-all whitespace-nowrap cursor-pointer'
+                        : 'flex-1 py-1.5 text-xs font-bold rounded-md text-gray-500 hover:text-gray-700 transition-all hover:bg-gray-200 whitespace-nowrap cursor-pointer';
+                }
+            },
+
+            async setOrderType(type) {
+                const nextType = type === 'take-away' ? 'take-away' : 'dine-in';
+                this.state.orderType = nextType;
+                this.syncOrderTypeButtonsUI(nextType);
+
+                if (Array.isArray(this.state.cart) && this.state.cart.length > 0) {
+                    const mergedCart = [];
+                    for (const item of this.state.cart) {
+                        const updatedItem = { ...item, orderType: nextType };
+                        const hasVouchers = Array.isArray(updatedItem.voucherIds) && updatedItem.voucherIds.length > 0;
+                        const matchIdx = !updatedItem.notes && !hasVouchers && !this.state.splitMode
+                            ? mergedCart.findIndex(m =>
+                                m.id == updatedItem.id &&
+                                !m.notes &&
+                                m.orderType === nextType &&
+                                (!Array.isArray(m.voucherIds) || m.voucherIds.length === 0)
+                            )
+                            : -1;
+                        if (matchIdx > -1) {
+                            mergedCart[matchIdx].qty += updatedItem.qty;
+                        } else {
+                            mergedCart.push(updatedItem);
+                        }
+                    }
+                    this.state.cart = mergedCart;
+                    if (this.saveCartToDB) {
+                        await this.saveCartToDB();
+                    }
+                    this.updateCartUI();
                 }
             },
 
             // Update Cart UI
             updateCartUI() {
                 const container = document.getElementById('cart-items');
-                this.setOrderType(this.state.orderType);
+                if (Array.isArray(this.state.cart) && this.state.cart.length > 0) {
+                    const allTakeAway = this.state.cart.every(i => i.orderType === 'take-away');
+                    const allDineIn = this.state.cart.every(i => (i.orderType || 'dine-in') === 'dine-in');
+                    if (allTakeAway && this.state.orderType !== 'take-away') {
+                        this.state.orderType = 'take-away';
+                    } else if (allDineIn && this.state.orderType !== 'dine-in') {
+                        this.state.orderType = 'dine-in';
+                    }
+                }
+                this.syncOrderTypeButtonsUI(this.state.orderType || 'dine-in');
                 const custBar = document.getElementById('customer-name-bar');
                 if(this.state.customerName) { custBar.classList.remove('hidden'); document.getElementById('cust-name-val').innerText = this.state.customerName; } else { custBar.classList.add('hidden'); }
                 if (this.state.cart.length === 0) {
@@ -3923,7 +3986,9 @@ async uploadPendingData(options = {}) {
                     const lineTotal = (item.price * item.qty) - (item.voucher || 0);
                     const finalLineTotal = lineTotal > 0 ? lineTotal : 0;
                     
-                    const typeBadge = item.orderType === 'take-away' ? '<span class="text-[10px] bg-yellow-100 text-yellow-700 px-1 rounded">TA</span>' : '';
+                    const typeBadge = item.orderType === 'take-away'
+                        ? '<span class="text-[10px] bg-amber-100 text-amber-800 font-bold px-1.5 py-0.5 rounded">Take Away</span>'
+                        : '<span class="text-[10px] bg-blue-50 text-blue-700 font-semibold px-1.5 py-0.5 rounded">Dine In</span>';
                     const noteBadge = item.notes ? '<i class="fa-solid fa-note-sticky text-yellow-400 text-xs ml-1"></i>' : '';
                     const voucherBadge = item.voucher ? '<span class="text-[10px] bg-red-100 text-red-600 px-1 rounded ml-1">-Rp ' + item.voucher.toLocaleString() + '</span>' : '';
                     const splitBadge = (this.state.splitMode && item.splitCount > 0) ? `<div class="mt-1"><span class="text-[10px] bg-purple-600 text-white px-2 py-0.5 rounded-full font-bold">${item.splitCount}/${item.qty} Dipilih</span></div>` : '';
@@ -4034,7 +4099,7 @@ async addToCart(productId) {
             renderCustomerList() {
                 const container = document.getElementById('customer-list-container');
                 if (this.state.customers.length === 0) { container.innerHTML = '<p class="text-center text-gray-400 text-sm mt-4">Belum ada pelanggan.</p>'; return; }
-                container.innerHTML = this.state.customers.map((c, index) => `<div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer group"><div class="flex-1" onclick="app.viewCustomerDetail(${index})"><p class="font-bold text-gray-800 text-sm">${c.name}</p><p class="text-xs text-gray-500">${c.phone}</p></div><div class="flex gap-2"><button onclick="app.openEditCustomerModal(${index})" class="text-gray-400 hover:text-blue-600 p-1"><i class="fa-solid fa-pen-to-square"></i></button><button onclick="app.deleteCustomer(${index})" class="text-gray-400 hover:text-red-600 p-1"><i class="fa-solid fa-trash"></i></button></div></div>`).join('');
+                container.innerHTML = this.state.customers.map((c, index) => `<div class="flex items-center justify-between p-3 bg-gray-50 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer group"><div class="flex-1" onclick="app.viewCustomerDetail(${index})"><p class="font-bold text-gray-800 text-sm">${this.escapeHtml(c.name)}</p><p class="text-xs text-gray-500">${this.escapeHtml(c.phone)}</p></div><div class="flex gap-2"><button onclick="app.openEditCustomerModal(${index})" class="text-gray-400 hover:text-blue-600 p-1"><i class="fa-solid fa-pen-to-square"></i></button><button onclick="app.deleteCustomer(${index})" class="text-gray-400 hover:text-red-600 p-1"><i class="fa-solid fa-trash"></i></button></div></div>`).join('');
             },
             
             viewCustomerDetail(index) {
@@ -4745,7 +4810,7 @@ async addToCart(productId) {
                 const paged = this.paginateArray(shiftTransactions, this.state.historyPage || 1, 15);
                 this.state.historyPage = paged.page;
 
-                container.innerHTML = paged.items.map(trx => `<tr class="hover:bg-gray-50 cursor-pointer transition-colors" onclick="app.openTransactionDetail('${trx.id}')"><td class="px-6 py-4 font-medium text-gray-900 flex items-center gap-2">${trx.synced ? '<i class="fa-solid fa-cloud-check text-green-500 text-xs" title="Tersinkronisasi"></i>' : '<i class="fa-solid fa-cloud-arrow-up text-orange-400 text-xs animate-pulse" title="Menunggu Sync"></i>'}${trx.id}</td><td class="px-6 py-4">${new Date(trx.date).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td><td class="px-6 py-4 uppercase text-xs font-bold text-gray-500">${trx.method}</td><td class="px-6 py-4 text-right font-bold text-gray-800">Rp ${trx.total.toLocaleString()}</td><td class="px-6 py-4 text-center"><span class="px-2 py-1 rounded text-[10px] font-bold ${trx.status === 'cancelled' ? 'bg-red-100 text-red-600' : (trx.status === 'pending_cancel' ? 'bg-orange-100 text-orange-600' : 'bg-green-100 text-green-600')}">${trx.status === 'pending_cancel' ? 'REQ. BATAL' : trx.status.toUpperCase()}</span></td><td class="px-6 py-4 text-center"><i class="fa-solid fa-chevron-right text-gray-300"></i></td></tr>`).join('');
+                container.innerHTML = paged.items.map(trx => `<tr class="hover:bg-gray-50 cursor-pointer transition-colors" onclick="app.openTransactionDetail('${this.escapeHtml(trx.id)}')"><td class="px-6 py-4 font-medium text-gray-900 flex items-center gap-2">${trx.synced ? '<i class="fa-solid fa-cloud-check text-green-500 text-xs" title="Tersinkronisasi"></i>' : '<i class="fa-solid fa-cloud-arrow-up text-orange-400 text-xs animate-pulse" title="Menunggu Sync"></i>'}${this.escapeHtml(trx.id)}</td><td class="px-6 py-4">${new Date(trx.date).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</td><td class="px-6 py-4 uppercase text-xs font-bold text-gray-500">${this.escapeHtml(trx.method)}</td><td class="px-6 py-4 text-right font-bold text-gray-800">Rp ${Number(trx.total || 0).toLocaleString()}</td><td class="px-6 py-4 text-center"><span class="px-2 py-1 rounded text-[10px] font-bold ${trx.status === 'cancelled' ? 'bg-red-100 text-red-600' : (trx.status === 'pending_cancel' ? 'bg-orange-100 text-orange-600' : 'bg-green-100 text-green-600')}">${trx.status === 'pending_cancel' ? 'REQ. BATAL' : this.escapeHtml(String(trx.status || '').toUpperCase())}</span></td><td class="px-6 py-4 text-center"><i class="fa-solid fa-chevron-right text-gray-300"></i></td></tr>`).join('');
                 if (pagContainer) {
                     pagContainer.innerHTML = this.renderPaginationBar(paged, 'app.setHistoryPage');
                 }
@@ -4917,7 +4982,7 @@ async addToCart(productId) {
                     return; 
                 }
                 
-                container.innerHTML = this.state.bills.map((bill, index) => `<div class="bg-white border border-gray-200 rounded-xl p-3 shadow-sm"><div class="flex justify-between items-start mb-2"><div><h4 class="font-bold text-gray-800">${bill.customer}</h4><span class="text-xs text-gray-500">${bill.id}</span></div><span class="text-sm font-bold text-blue-600">Rp ${bill.total.toLocaleString()}</span></div><p class="text-xs text-gray-400 mb-3">${new Date(bill.date).toLocaleString()}</p><div class="flex gap-2"><button onclick="app.loadBill(${index})" class="flex-1 py-1.5 bg-blue-50 text-blue-600 rounded text-xs font-bold hover:bg-blue-100">Load</button><button onclick="app.deleteBill(${index})" class="py-1.5 px-3 bg-red-50 text-red-500 rounded text-xs hover:bg-red-100"><i class="fa-solid fa-trash"></i></button></div></div>`).join('');
+                container.innerHTML = this.state.bills.map((bill, index) => `<div class="bg-white border border-gray-200 rounded-xl p-3 shadow-sm"><div class="flex justify-between items-start mb-2"><div><h4 class="font-bold text-gray-800">${this.escapeHtml(bill.customer)}</h4><span class="text-xs text-gray-500">${this.escapeHtml(bill.id)}</span></div><span class="text-sm font-bold text-blue-600">Rp ${Number(bill.total || 0).toLocaleString()}</span></div><p class="text-xs text-gray-400 mb-3">${new Date(bill.date).toLocaleString()}</p><div class="flex gap-2"><button onclick="app.loadBill(${index})" class="flex-1 py-1.5 bg-blue-50 text-blue-600 rounded text-xs font-bold hover:bg-blue-100">Load</button><button onclick="app.deleteBill(${index})" class="py-1.5 px-3 bg-red-50 text-red-500 rounded text-xs hover:bg-red-100"><i class="fa-solid fa-trash"></i></button></div></div>`).join('');
             },
             
             async loadBill(index) { 
@@ -5385,10 +5450,36 @@ async addToCart(productId) {
                 }
             },
 
+            toggleVeloDropdown(forceOpen) {
+                const sb = document.getElementById('admin-sidebar');
+                if (sb && sb.classList.contains('sidebar-minimized') && window.innerWidth >= 768) {
+                    this.state.adminSidebarMinimized = false;
+                    sb.classList.remove('w-20', 'sidebar-minimized');
+                    sb.classList.add('w-64');
+                }
+                const menu = document.getElementById('velo-dropdown-menu');
+                const chevron = document.getElementById('velo-dropdown-chevron');
+                const btn = document.getElementById('btn-velo-dropdown');
+                if (!menu) return;
+                const willOpen = typeof forceOpen === 'boolean' ? forceOpen : menu.classList.contains('hidden');
+                if (willOpen) {
+                    menu.classList.remove('hidden');
+                    if (chevron) chevron.classList.add('rotate-180');
+                    if (btn) btn.setAttribute('aria-expanded', 'true');
+                } else {
+                    menu.classList.add('hidden');
+                    if (chevron) chevron.classList.remove('rotate-180');
+                    if (btn) btn.setAttribute('aria-expanded', 'false');
+                }
+            },
+
             switchAdminTab(tab, options = {}) {
                 // UI Clean up
                 this.destroyDashboardCharts();
                 this.closeAdminSidebar();
+
+                const veloTabs = ['velo_ingredients', 'velo_recipes', 'velo_forecast', 'velo_valuation', 'velo_profit'];
+                const isVeloTab = veloTabs.includes(tab);
 
                 if (!options.fromBack && typeof backNavigation.pushNavigationTab === 'function') {
                     this.state.backNavState = backNavigation.pushNavigationTab(this.ensureBackNavState(), 'admin', tab);
@@ -5398,9 +5489,19 @@ async addToCart(productId) {
                     void this.persistActiveSession(this.state.kasirSession, 'admin');
                 }
                 
-                document.querySelectorAll('.admin-nav-item').forEach(e => e.classList.remove('active', 'text-blue-600'));
+                document.querySelectorAll('.admin-nav-item').forEach(e => e.classList.remove('active', 'text-blue-600', 'bg-blue-50/80'));
                 const btn = document.getElementById('tab-btn-' + tab);
                 if(btn) btn.classList.add('active', 'text-blue-600');
+                const veloParentBtn = document.getElementById('btn-velo-dropdown');
+                if (veloParentBtn) {
+                    if (isVeloTab) {
+                        this.toggleVeloDropdown(true);
+                        veloParentBtn.classList.add('text-blue-600', 'font-bold', 'bg-blue-50/60');
+                        if (btn) btn.classList.add('bg-blue-50/80');
+                    } else {
+                        veloParentBtn.classList.remove('text-blue-600', 'font-bold', 'bg-blue-50/60');
+                    }
+                }
                 
                 // Badge Logic
                 const allTx = this.getAdminTransactions();
@@ -5430,18 +5531,28 @@ async addToCart(productId) {
                     case 'branch_monitor':
                         container.innerHTML += '<div id="admin-branch-monitor-root"></div>';
                         break;
+                    case 'velo_ingredients':
+                    case 'velo_recipes':
+                    case 'velo_forecast':
+                    case 'velo_valuation':
+                    case 'velo_profit':
+                        container.innerHTML += '<div id="admin-velo-flow-root"></div>';
+                        break;
                     case 'settings_store': this.renderSettingsStore(container); break;
                     case 'settings_receipt': this.renderSettingsReceipt(container); break;
                     case 'storage': this.renderStorageSettings(container); break;
+                    case 'guide': this.renderAdminGuide(container); break;
                 }
                 if (typeof googleDriveBridge.onAdminTabChanged === 'function') {
                     const mountNode = tab === 'branch_monitor'
                         ? document.getElementById('admin-branch-monitor-root')
-                        : null;
+                        : isVeloTab
+                            ? document.getElementById('admin-velo-flow-root')
+                            : null;
                     googleDriveBridge.onAdminTabChanged(tab, mountNode);
                 }
                 if (
-                    (tab === 'dashboard' || tab === 'products') &&
+                    (tab === 'dashboard' || tab === 'products' || isVeloTab) &&
                     !options.fromBack &&
                     Date.now() - (this._lastAdminDrivePullAt || 0) > 4000
                 ) {
@@ -5507,6 +5618,180 @@ async addToCart(productId) {
                 this.state.lowStockSearch = query || '';
                 this.state.lowStockPage = 1;
                 this.renderLowStockSection();
+            },
+
+            setVeloLowStockPage(page) {
+                this.state.veloLowStockPage = Math.max(1, page);
+                this.renderVeloLowStockSection();
+            },
+
+            setVeloLowStockFilterMode(mode) {
+                this.state.veloLowStockFilterMode = mode || 'all';
+                this.state.veloLowStockPage = 1;
+                this.renderVeloLowStockSection();
+            },
+
+            setVeloLowStockSearch(query) {
+                this.state.veloLowStockSearch = query || '';
+                this.state.veloLowStockPage = 1;
+                this.renderVeloLowStockSection();
+            },
+
+            openVeloIngredientSource(ingredientId) {
+                const targetId = String(ingredientId || '').trim();
+                if (targetId) {
+                    window.__veloFocusIngredientId = targetId;
+                    try {
+                        window.dispatchEvent(new CustomEvent('nusapos:focus-velo-ingredient', {
+                            detail: { ingredientId: targetId }
+                        }));
+                    } catch (_) {}
+                }
+                this.switchAdminTab('velo_ingredients');
+            },
+
+            async loadAndRenderVeloLowStockSection() {
+                try {
+                    const row = await db.get('settings', 'nusapos_velo_flow_v1');
+                    const rawIngredients = row && row.value && Array.isArray(row.value.ingredients)
+                        ? row.value.ingredients
+                        : [];
+                    this.state.veloFlowIngredients = rawIngredients;
+                } catch (_) {
+                    this.state.veloFlowIngredients = [];
+                }
+                this.renderVeloLowStockSection();
+            },
+
+            renderVeloLowStockSection() {
+                const container = document.getElementById('dashboard-velo-low-stock-body');
+                if (!container) return;
+
+                const allIngredients = Array.isArray(this.state.veloFlowIngredients)
+                    ? this.state.veloFlowIngredients
+                    : [];
+                const mode = this.state.veloLowStockFilterMode || 'all';
+                const search = (this.state.veloLowStockSearch || '').trim().toLowerCase();
+
+                const lowItems = allIngredients
+                    .map(ing => {
+                        const stok = Number(ing?.stok || 0);
+                        const konversi = Math.max(0, Number(ing?.konversi || 0));
+                        const threshold = konversi > 0 ? konversi : 1;
+                        const status = stok <= 0 ? 'empty' : (stok <= threshold ? 'critical' : 'safe');
+                        return {
+                            id: String(ing?.id || ''),
+                            kode: String(ing?.kode || ''),
+                            nama: String(ing?.nama || 'Bahan Tanpa Nama'),
+                            kategori: String(ing?.kategori || 'Umum'),
+                            satuan_pakai: String(ing?.satuan_pakai || 'unit'),
+                            satuan_beli: String(ing?.satuan_beli || 'kemasan'),
+                            konversi,
+                            stok,
+                            status,
+                        };
+                    })
+                    .filter(item => item.status !== 'safe')
+                    .sort((a, b) => {
+                        if (a.status !== b.status) return a.status === 'empty' ? -1 : 1;
+                        return a.stok - b.stok;
+                    });
+
+                const outCount = lowItems.filter(i => i.status === 'empty').length;
+                const criticalCount = lowItems.filter(i => i.status === 'critical').length;
+
+                const modeFiltered = mode === 'empty'
+                    ? lowItems.filter(i => i.status === 'empty')
+                    : mode === 'critical'
+                        ? lowItems.filter(i => i.status === 'critical')
+                        : lowItems;
+
+                const filtered = search
+                    ? modeFiltered.filter(i =>
+                        i.nama.toLowerCase().includes(search) ||
+                        i.kode.toLowerCase().includes(search) ||
+                        i.kategori.toLowerCase().includes(search)
+                    )
+                    : modeFiltered;
+
+                const paginated = typeof posLogic.paginateItems === 'function'
+                    ? posLogic.paginateItems(filtered, this.state.veloLowStockPage || 1, 5)
+                    : { items: filtered.slice(0, 5), page: 1, totalPages: 1, totalItems: filtered.length, startIndex: filtered.length ? 1 : 0, endIndex: Math.min(5, filtered.length) };
+                this.state.veloLowStockPage = paginated.page;
+
+                const badgesEl = document.getElementById('velo-low-stock-summary-badges');
+                if (badgesEl) {
+                    badgesEl.innerHTML = `
+                        <button type="button" onclick="app.setVeloLowStockFilterMode('all')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${mode === 'all' ? 'bg-gray-900 text-white border-gray-900' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'}">Semua (${lowItems.length})</button>
+                        <button type="button" onclick="app.setVeloLowStockFilterMode('empty')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${mode === 'empty' ? 'bg-red-600 text-white border-red-600' : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'}">Habis (${outCount})</button>
+                        <button type="button" onclick="app.setVeloLowStockFilterMode('critical')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${mode === 'critical' ? 'bg-amber-500 text-white border-amber-500' : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'}">Menipis (${criticalCount})</button>
+                    `;
+                }
+
+                if (paginated.items.length === 0) {
+                    container.innerHTML = `
+                        <div class="py-10 text-center text-gray-400">
+                            <i class="fa-solid fa-seedling text-2xl mb-2 text-emerald-400"></i>
+                            <p class="text-sm font-medium text-gray-600">${lowItems.length === 0 ? 'Semua stok bahan baku dalam kondisi aman.' : 'Tidak ada bahan baku sesuai filter pencarian.'}</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                const rowsHtml = paginated.items.map((item, idx) => {
+                    const rowNum = paginated.startIndex + idx;
+                    const stockBadge = item.status === 'empty'
+                        ? `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-red-100 text-red-700">Habis (0 ${this.escapeHtml(item.satuan_pakai)})</span>`
+                        : `<span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-100 text-amber-700">${item.stok.toLocaleString('id-ID')} ${this.escapeHtml(item.satuan_pakai)}</span>`;
+                    const safeId = this.escapeHtml(item.id).replace(/'/g, "\\'");
+                    return `
+                        <tr onclick="app.openVeloIngredientSource('${safeId}')" class="hover:bg-blue-50/50 cursor-pointer transition-colors">
+                            <td class="px-4 py-3 text-xs text-gray-400 font-mono">${rowNum}</td>
+                            <td class="px-4 py-3">
+                                <div class="font-bold text-gray-800 text-sm">${this.escapeHtml(item.nama)}</div>
+                                <div class="text-[11px] text-gray-400 font-mono">${this.escapeHtml(item.kode || '-')} • ${this.escapeHtml(item.kategori)}</div>
+                            </td>
+                            <td class="px-4 py-3 text-center">${stockBadge}</td>
+                            <td class="px-4 py-3 text-xs text-gray-500 text-right font-mono">${item.konversi > 0 ? `<= ${item.konversi.toLocaleString('id-ID')} ${this.escapeHtml(item.satuan_pakai)}` : '-'}</td>
+                            <td class="px-4 py-3 text-center">
+                                <span class="px-2.5 py-1 bg-blue-50 text-blue-600 border border-blue-200 rounded-lg text-xs font-bold inline-flex items-center gap-1">
+                                    <i class="fa-solid fa-arrow-up-right-from-square"></i> Sumber
+                                </span>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+
+                container.innerHTML = `
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-left text-sm text-gray-600 min-w-[580px]">
+                            <thead class="bg-gray-50 border-y border-gray-100 text-[11px] uppercase font-bold text-gray-500">
+                                <tr>
+                                    <th class="px-4 py-2.5 w-10">No</th>
+                                    <th class="px-4 py-2.5">Nama Bahan Baku</th>
+                                    <th class="px-4 py-2.5 text-center">Sisa Stok</th>
+                                    <th class="px-4 py-2.5 text-right">Batas Min</th>
+                                    <th class="px-4 py-2.5 text-center">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">
+                                ${rowsHtml}
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="px-4 py-3 border-t border-gray-100 bg-gray-50/70 flex flex-col sm:flex-row justify-between items-center gap-2 text-xs">
+                        <span class="text-gray-500 font-medium">Menampilkan ${paginated.startIndex}-${paginated.endIndex} dari ${paginated.totalItems} bahan menipis/habis</span>
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" aria-label="Halaman sebelumnya" onclick="app.setVeloLowStockPage(${paginated.page - 1})" ${paginated.page <= 1 ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-gray-200 bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                                <i class="fa-solid fa-chevron-left mr-1"></i> Sebelumnya
+                            </button>
+                            <span class="px-3 py-1.5 font-bold text-gray-700 bg-white border border-gray-200 rounded-lg">Hal ${paginated.page} / ${paginated.totalPages}</span>
+                            <button type="button" aria-label="Halaman berikutnya" onclick="app.setVeloLowStockPage(${paginated.page + 1})" ${paginated.page >= paginated.totalPages ? 'disabled' : ''} class="px-3 py-1.5 rounded-lg border border-gray-200 bg-white font-bold text-gray-700 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+                                Berikutnya <i class="fa-solid fa-chevron-right ml-1"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
             },
 
             renderLowStockSection() {
@@ -6008,10 +6293,26 @@ renderDashboard(container) {
                     </div>
                     <div id="dashboard-low-stock-body"></div>
                 </div>
+
+                <!-- DETAIL STOK BAHAN BAKU MENIPIS / HABIS (VELO FLOW) -->
+                <div id="dashboard-velo-low-stock-section" class="bg-white rounded-2xl border border-slate-200/80 overflow-hidden mt-6">
+                    <div class="p-4 sm:p-5 border-b border-slate-100 flex flex-col lg:flex-row justify-between items-start lg:items-center gap-3">
+                        <div>
+                            <h4 class="font-bold text-slate-900 text-base">Stok Bahan Baku Menipis / Habis</h4>
+                            <p class="text-xs text-slate-500 mt-0.5">Klik baris bahan untuk langsung membuka data spesifik di Database Bahan Baku.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                            <div id="velo-low-stock-summary-badges" class="flex flex-wrap gap-1.5"></div>
+                            <input type="text" id="velo-low-stock-search-input" value="${this.escapeHtml(this.state.veloLowStockSearch || '')}" oninput="app.setVeloLowStockSearch(this.value)" placeholder="Cari bahan menipis..." class="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs outline-none focus:ring-2 focus:ring-[#105BFF] focus:bg-white w-full sm:w-48">
+                        </div>
+                    </div>
+                    <div id="dashboard-velo-low-stock-body"></div>
+                </div>
             </div>
         `;
 
         this.renderLowStockSection();
+        void this.loadAndRenderVeloLowStockSection();
 
         // --- RENDER INTERACTIVE CHARTS (CHART.JS) ---
         requestAnimationFrame(() => {
@@ -6465,7 +6766,7 @@ exportDashboard(type) {
                                 </button>
                                 <label class="px-3 py-2 text-xs font-medium text-gray-700 bg-white border-t border-b border-r border-gray-200 rounded-r-lg hover:bg-gray-50 focus:z-10 focus:ring-2 focus:ring-blue-500 cursor-pointer flex items-center">
                                     <i class="fa-solid fa-file-import mr-1"></i> Import
-                                    <input type="file" id="import-excel" accept=".csv, .txt" class="hidden" onchange="app.handleProductImport(this)">
+                                    <input type="file" id="import-excel" accept=".xlsx" class="hidden" onchange="app.handleProductImport(this)">
                                 </label>
                             </div>
                             <button type="button" onclick="app.openCategoryManager()" class="px-3 py-2 bg-white border border-gray-200 text-gray-700 rounded-lg shadow-sm font-bold text-xs md:text-sm flex items-center gap-2 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition">
@@ -6508,6 +6809,13 @@ exportDashboard(type) {
                 this.renderProductsAdminTableOnly();
             },
 
+            setProductsPageSize(size) {
+                const parsed = parseInt(size, 10);
+                this.state.productsPageSize = [10, 20, 50].includes(parsed) ? parsed : 10;
+                this.state.productsPage = 1;
+                this.renderProductsAdminTableOnly();
+            },
+
             renderProductsAdminTableOnly() {
                 const wrap = document.getElementById('admin-products-table-wrap');
                 if (!wrap) return;
@@ -6526,7 +6834,10 @@ exportDashboard(type) {
                     );
                 });
 
-                const paged = this.paginateArray(filtered, this.state.productsPage || 1, 20);
+                const pageSize = [10, 20, 50].includes(Number(this.state.productsPageSize))
+                    ? Number(this.state.productsPageSize)
+                    : 10;
+                const paged = this.paginateArray(filtered, this.state.productsPage || 1, pageSize);
                 this.state.productsPage = paged.page;
 
                 const rowsHtml = paged.items.length === 0
@@ -6551,6 +6862,7 @@ exportDashboard(type) {
                                     ${adminThumbHtml}
                                     <div class="min-w-0">
                                         <div class="font-bold text-gray-800">${this.escapeHtml(p.name)}</div>
+                                        ${p.description ? `<div class="text-[11px] text-gray-500 truncate max-w-[220px]">${this.escapeHtml(p.description)}</div>` : ''}
                                         <div class="text-xs text-gray-500 font-mono">${this.escapeHtml(p.barcode || '-')}</div>
                                     </div>
                                 </div>
@@ -6581,6 +6893,20 @@ exportDashboard(type) {
                         </tr>`;
                     }).join('');
 
+                const sizeSelectorHtml = `
+                    <div class="px-6 py-3 bg-gray-50/70 border-t border-gray-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-gray-500">
+                        <div class="flex items-center gap-1.5">
+                            <span>Tampil</span>
+                            <select aria-label="Jumlah item per halaman" onchange="app.setProductsPageSize(this.value)" class="px-2 py-1 border border-gray-200 rounded-lg bg-white text-gray-700 font-semibold outline-none focus:ring-2 focus:ring-blue-500">
+                                <option value="10" ${pageSize === 10 ? 'selected' : ''}>10</option>
+                                <option value="20" ${pageSize === 20 ? 'selected' : ''}>20</option>
+                                <option value="50" ${pageSize === 50 ? 'selected' : ''}>50</option>
+                            </select>
+                            <span>produk / halaman</span>
+                        </div>
+                        <span class="font-medium">Total ${paged.totalItems} produk</span>
+                    </div>
+                `;
                 wrap.innerHTML = `
                     <div class="overflow-x-auto">
                         <table class="w-full text-left text-sm text-gray-600 min-w-[650px]">
@@ -6588,6 +6914,7 @@ exportDashboard(type) {
                             <tbody class="divide-y divide-gray-100">${rowsHtml}</tbody>
                         </table>
                     </div>
+                    ${sizeSelectorHtml}
                     ${this.renderPaginationBar(paged, 'app.setProductsPage')}`;
             },
 
@@ -6707,11 +7034,27 @@ exportDashboard(type) {
                 }
 
                 this.state.currentLabelProduct = product;
+                const descInput = document.getElementById('label-desc-input');
+                if (descInput) descInput.value = String(product.description || '');
+                const saveBadge = document.getElementById('label-desc-save-badge');
+                if (saveBadge) saveBadge.textContent = 'Tersimpan otomatis';
 
-                // --- GENERATE GAMBAR LABEL (CANVAS 58mm = 384px, proporsi besar & jelas) ---
+                const ok = this.renderLabelCanvas(product);
+                if (ok) {
+                    document.getElementById('modal-label-preview').classList.remove('hidden');
+                }
+            },
+
+            renderLabelCanvas(product) {
+                if (!product) return false;
+                const rawBarcode = String(product.barcode || '').trim();
+                if (!rawBarcode) return false;
+
+                // --- GENERATE GAMBAR LABEL (CANVAS 58mm = 384px, urutan: Nama Toko -> Nama Menu -> Deskripsi -> Harga -> Barcode) ---
+                const descText = String(product.description || '').trim();
                 const canvas = document.createElement('canvas');
                 canvas.width = 384;
-                canvas.height = 300;
+                canvas.height = descText ? 344 : 308;
                 const ctx = canvas.getContext('2d');
 
                 // A. Background Putih
@@ -6720,63 +7063,114 @@ exportDashboard(type) {
                 ctx.fillStyle = '#000000';
                 ctx.textAlign = 'center';
 
-                // B. Header (Nama Toko)
-                ctx.font = 'bold 26px Arial';
-                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 34, canvas.width - 12);
+                // 1. Nama Toko
+                ctx.font = 'bold 24px Arial';
+                ctx.fillText((this.state.storeName || 'NusaPOS').toUpperCase(), canvas.width / 2, 32, canvas.width - 12);
 
-                // C. Nama Produk
-                ctx.font = 'bold 22px Arial';
+                // 2. Nama Menu / Item
+                ctx.font = 'bold 21px Arial';
                 let pName = String(product.name || '');
-                if (pName.length > 24) pName = pName.substring(0, 24) + '...';
-                ctx.fillText(pName, canvas.width / 2, 64, canvas.width - 12);
+                if (pName.length > 26) pName = pName.substring(0, 26) + '...';
+                ctx.fillText(pName, canvas.width / 2, 62, canvas.width - 12);
 
-                // D. Generate Barcode ke Elemen Gambar Sementara (menyesuaikan panjang kode)
+                // 3. Deskripsi (jika ada)
+                let priceY = 96;
+                if (descText) {
+                    ctx.font = '16px Arial';
+                    ctx.fillStyle = '#334155';
+                    const trimmedDesc = descText.length > 36 ? descText.substring(0, 36) + '...' : descText;
+                    ctx.fillText(trimmedDesc, canvas.width / 2, 88, canvas.width - 16);
+                    ctx.fillStyle = '#000000';
+                    priceY = 124;
+                }
+
+                // 4. Harga
+                ctx.font = 'bold 28px Arial';
+                ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, priceY, canvas.width - 12);
+
+                // 5. Barcode
                 const imgBarcode = document.createElement('img');
                 const barWidth = rawBarcode.length <= 8 ? 3 : 2;
                 try {
                     JsBarcode(imgBarcode, rawBarcode, {
                         format: "CODE128",
                         width: barWidth,
-                        height: 115,
+                        height: 112,
                         displayValue: true,
-                        fontSize: 26,
+                        fontSize: 24,
                         margin: 4
                     });
                 } catch (err) {
                     console.error('JsBarcode error:', err);
-                    return this.showToast("Format kode barcode tidak valid untuk CODE128.", "error");
+                    this.showToast("Format kode barcode tidak valid untuk CODE128.", "error");
+                    return false;
                 }
 
-                // E. Gambar Barcode ke Canvas (auto-fit memenuhi lebar 58mm tanpa terpotong)
+                const barcodeTop = priceY + 14;
                 const barcodeImage = new Image();
                 barcodeImage.onerror = () => {
                     this.showToast("Gagal merender gambar barcode.", "error");
                 };
                 barcodeImage.onload = () => {
                     const maxW = canvas.width - 8;
-                    const maxH = 164;
+                    const maxH = canvas.height - barcodeTop - 8;
                     let drawW = barcodeImage.width;
                     let drawH = barcodeImage.height;
                     const scale = Math.min(maxW / drawW, maxH / drawH);
                     drawW = Math.round(drawW * scale);
                     drawH = Math.round(drawH * scale);
                     const drawX = Math.round((canvas.width - drawW) / 2);
-                    const drawY = 74 + Math.round((maxH - drawH) / 2);
+                    const drawY = barcodeTop + Math.round((maxH - drawH) / 2);
                     ctx.imageSmoothingEnabled = false;
                     ctx.drawImage(barcodeImage, drawX, drawY, drawW, drawH);
 
-                    // F. Footer (Harga)
-                    ctx.font = 'bold 32px Arial';
-                    ctx.fillText(`Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`, canvas.width / 2, 280, canvas.width - 12);
-
-                    // G. Simpan Hasil (PNG agar garis barcode tetap tajam untuk printer thermal) & Buka Modal
                     const dataUrl = canvas.toDataURL('image/png');
                     this.state.currentLabelImgData = dataUrl;
-                    
-                    document.getElementById('label-preview-img').src = dataUrl;
-                    document.getElementById('modal-label-preview').classList.remove('hidden');
+
+                    const previewImg = document.getElementById('label-preview-img');
+                    if (previewImg) previewImg.src = dataUrl;
                 };
                 barcodeImage.src = imgBarcode.src;
+                return true;
+            },
+
+            updateCurrentLabelDescription(value) {
+                const product = this.state.currentLabelProduct;
+                if (!product) return;
+                const nextDesc = String(value || '').slice(0, 160);
+                product.description = nextDesc;
+                this.renderLabelCanvas(product);
+
+                const badge = document.getElementById('label-desc-save-badge');
+                if (badge) badge.textContent = 'Menyimpan...';
+
+                if (this._labelDescSaveTimer) clearTimeout(this._labelDescSaveTimer);
+                this._labelDescSaveTimer = setTimeout(async () => {
+                    try {
+                        const existing = await db.get('products', product.id);
+                        const updated = {
+                            ...(existing || product),
+                            description: nextDesc,
+                            updatedAt: Date.now(),
+                            version: ((existing?.version ?? product.version ?? 0) + 1),
+                        };
+                        await db.put('products', updated);
+                        this.state.currentLabelProduct = updated;
+                        this.state.products = (this.state.products || []).map(item =>
+                            item.id === updated.id ? updated : item
+                        );
+                        if (this.state.activeAdminTab === 'products') {
+                            this.renderProductsAdminTableOnly();
+                        }
+                        if (typeof googleDriveBridge?.scheduleAutoSync === 'function') {
+                            googleDriveBridge.scheduleAutoSync();
+                        }
+                        if (badge) badge.textContent = 'Tersimpan otomatis';
+                    } catch (err) {
+                        console.error('Gagal menyimpan deskripsi label:', err);
+                        if (badge) badge.textContent = 'Gagal menyimpan';
+                    }
+                }, 300);
             },
 
             // 2. PROCESS ACTION (PILIHAN USER)
@@ -6814,6 +7208,7 @@ exportDashboard(type) {
                             const rawBarcode = String(product.barcode || '').trim();
                             const storeTitle = String(this.state.storeName || 'NusaPOS').toUpperCase().slice(0, 32);
                             const prodTitle = String(product.name || 'Produk').slice(0, 32);
+                            const descLine = String(product.description || '').trim().slice(0, 64);
                             const priceLabel = `Rp ${parseInt(product.price || 0, 10).toLocaleString('id-ID')}`;
 
                             // Render HANYA barcode + angka ke format JPG pada lebar aman 240px (30 byte/baris)
@@ -6867,15 +7262,20 @@ exportDashboard(type) {
                                 new Uint8Array(ESCPOS.BOLD_OFF),
                                 ESCPOS.encode(`${prodTitle}\n`),
                             ];
+                            if (descLine) {
+                                headerCmds.push(ESCPOS.encode(`${descLine}\n`));
+                            }
+                            headerCmds.push(
+                                new Uint8Array(ESCPOS.BOLD_ON),
+                                ESCPOS.encode(`${priceLabel}\n`),
+                                new Uint8Array(ESCPOS.BOLD_OFF),
+                            );
                             const headerBytes = new Uint8Array(headerCmds.reduce((s, a) => s + a.length, 0));
                             let hOff = 0;
                             headerCmds.forEach((a) => { headerBytes.set(a, hOff); hOff += a.length; });
 
                             const footerCmds = [
                                 new Uint8Array(ESCPOS.CENTER),
-                                new Uint8Array(ESCPOS.BOLD_ON),
-                                ESCPOS.encode(`${priceLabel}\n`),
-                                new Uint8Array(ESCPOS.BOLD_OFF),
                                 ESCPOS.encode('\n\n\n'),
                             ];
                             const footerBytes = new Uint8Array(footerCmds.reduce((s, a) => s + a.length, 0));
@@ -6931,18 +7331,10 @@ exportDashboard(type) {
             },
             
            downloadTemplate() {
-                const csvContent = typeof posLogic.generateProductCsvTemplate === 'function'
-                    ? posLogic.generateProductCsvTemplate()
-                    : '\uFEFFBarcode;Nama Produk;Kategori;Harga;Stok;Cabang\r\nCONTOH-001;Nama Produk Anda;Umum;10000;10;all';
-                exportDeviceFile({
-                    filename: 'template_produk_nusapos.csv',
-                    mimeType: 'text/csv;charset=utf-8;',
-                    textContent: csvContent,
-                    dialogTitle: 'Simpan / Bagikan Template Produk (CSV)',
-                }).then((res) => {
-                    this.showToast(res?.message || 'Template produk berhasil disimpan', 'success');
+                downloadProductExcelTemplate().then(() => {
+                    this.showToast('Template Excel produk berhasil disimpan', 'success');
                 }).catch((err) => {
-                    this.showToast(err?.message || 'Gagal menyimpan template produk', 'error');
+                    this.showToast(err?.message || 'Gagal menyimpan template Excel produk', 'error');
                 });
             },
             
@@ -6950,86 +7342,81 @@ exportDashboard(type) {
                 const file = input.files[0];
                 if (!file) return;
 
-                const reader = new FileReader();
-                reader.onload = async (e) => {
-                    const text = String(e.target.result || '');
+                try {
+                    const parsed = await parseProductExcelFile(file, this.state.products);
                     let importedCount = 0;
+                    const activeBranchId = this.getActiveBranchId();
+                    const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
 
-                    if (typeof posLogic.parseProductCsv === 'function') {
-                        const parsed = posLogic.parseProductCsv(text, this.state.products);
-                        const activeBranchId = this.getActiveBranchId();
-                        const currentBranchKey = this.state.currentBranch.toLowerCase().replace(/\s+/g, '_');
+                    if (parsed.imported.length > 0 && typeof db.commitProductImportAtomic === 'function') {
+                        const importRes = await db.commitProductImportAtomic({
+                            opId: this.generateId('OP-IMP'),
+                            items: parsed.imported.map(prod => ({
+                                product: prod,
+                                branchId: this.getActiveBranchId(prod.storeId)
+                            })),
+                            branchId: activeBranchId,
+                            branchName: this.state.currentBranch,
+                            branchKey: currentBranchKey,
+                            cashier: this.state.cashierName || 'Admin',
+                            terminalId: this.state.terminalId || 'K01',
+                            note: `Import Excel (${file.name || 'file'})`
+                        });
 
-                        if (parsed.imported.length > 0 && typeof db.commitProductImportAtomic === 'function') {
-                            const importRes = await db.commitProductImportAtomic({
-                                opId: this.generateId('OP-IMP'),
-                                items: parsed.imported.map(prod => ({
-                                    product: prod,
-                                    branchId: this.getActiveBranchId(prod.storeId)
-                                })),
-                                branchId: activeBranchId,
-                                branchName: this.state.currentBranch,
-                                branchKey: currentBranchKey,
-                                cashier: this.state.cashierName || 'Admin',
-                                terminalId: this.state.terminalId || 'K01',
-                                note: `Import CSV (${file.name || 'file'})`
-                            });
-
-                            if (!importRes.ok) {
-                                this.showToast(importRes.errorMessage || 'Import produk gagal: Branch ID tidak valid', 'error');
-                                return;
-                            }
-                            if (!importRes.duplicate) {
-                                const allProducts = await db.getAll('products');
-                                const allInv = await db.getBranchInventory();
-                                this.state.branchInventory = allInv;
-                                this.state.products = this.applyBranchInventoryOverlay(allProducts, allInv, activeBranchId);
-                                this.state.processedOpIds = importRes.processedOpIds || this.state.processedOpIds;
-                                this.state.pendingUploads = await db.getAll('pending_uploads');
-                                this.updatePendingCount();
-                                importedCount = importRes.importedProducts.length;
-                                if (this.isDeviceOnline()) {
-                                    if (API_URL) {
-                                        this.uploadPendingData();
-                                    } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
-                                        googleDriveBridge.scheduleDriveSync();
-                                    }
-                                }
-                                if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
-                                    googleDriveBridge.broadcastLanUpdate({
-                                        opId: this.generateId('OP-IMP-LAN'),
-                                        branchId: activeBranchId,
-                                        scope: 'all',
-                                        kind: 'product',
-                                        products: importRes.importedProducts,
-                                        branchInventory: importRes.createdInventory,
-                                    });
+                        if (!importRes.ok) {
+                            this.showToast(importRes.errorMessage || 'Import produk gagal: Branch ID tidak valid', 'error');
+                            return;
+                        }
+                        if (!importRes.duplicate) {
+                            const allProducts = await db.getAll('products');
+                            const allInv = await db.getBranchInventory();
+                            this.state.branchInventory = allInv;
+                            this.state.products = this.applyBranchInventoryOverlay(allProducts, allInv, activeBranchId);
+                            this.state.processedOpIds = importRes.processedOpIds || this.state.processedOpIds;
+                            this.state.pendingUploads = await db.getAll('pending_uploads');
+                            this.updatePendingCount();
+                            importedCount = importRes.importedProducts.length;
+                            if (this.isDeviceOnline()) {
+                                if (API_URL) {
+                                    this.uploadPendingData();
+                                } else if (typeof googleDriveBridge.scheduleDriveSync === 'function') {
+                                    googleDriveBridge.scheduleDriveSync();
                                 }
                             }
-                        } else {
-                            for (const newProd of parsed.imported) {
-                                this.state.products.push(newProd);
-                                await this.saveProductToDB(newProd);
-                                await this.addToPendingUploads({
-                                    type: 'product',
-                                    action: 'create',
-                                    branch_id: activeBranchId,
-                                    storeId: activeBranchId,
-                                    data: newProd
+                            if (typeof googleDriveBridge.broadcastLanUpdate === 'function') {
+                                googleDriveBridge.broadcastLanUpdate({
+                                    opId: this.generateId('OP-IMP-LAN'),
+                                    branchId: activeBranchId,
+                                    scope: 'all',
+                                    kind: 'product',
+                                    products: importRes.importedProducts,
+                                    branchInventory: importRes.createdInventory,
                                 });
-                                importedCount++;
                             }
+                        }
+                    } else {
+                        for (const newProd of parsed.imported) {
+                            this.state.products.push(newProd);
+                            await this.saveProductToDB(newProd);
+                            await this.addToPendingUploads({
+                                type: 'product',
+                                action: 'create',
+                                branch_id: activeBranchId,
+                                storeId: activeBranchId,
+                                data: newProd
+                            });
+                            importedCount++;
                         }
                     }
 
                     this.refreshCategoriesState(true);
-
-                    this.showToast(`Berhasil import ${importedCount} produk`, 'success');
+                    this.showToast(`Berhasil import ${importedCount} produk dari Excel`, 'success');
+                    if (this.state.currentMode === 'admin') this.switchAdminTab('products');
+                } catch (err) {
+                    this.showToast(err?.message || 'Gagal membaca file Excel (.xlsx)', 'error');
+                } finally {
                     input.value = '';
-                    
-                    if(this.state.currentMode === 'admin') this.switchAdminTab('products');
-                };
-                reader.readAsText(file);
+                }
             },
 
             getSelectableCategories() {
@@ -7366,6 +7753,7 @@ exportDashboard(type) {
                 this.state.pendingProductImageAction = null;
                 const title = document.getElementById('prod-form-title');
                 const iName = document.getElementById('input-prod-name');
+                const iDesc = document.getElementById('input-prod-description');
                 const iBarcode = document.getElementById('input-prod-barcode'); 
                 const iPrice = document.getElementById('input-prod-price');
                 const iCostPrice = document.getElementById('input-prod-cost-price');
@@ -7381,7 +7769,8 @@ exportDashboard(type) {
                     if(p) {
                         this.state.editingProductId = p.id;
                         title.innerText = "Edit Produk"; 
-                        iName.value = p.name; 
+                        iName.value = p.name;
+                        if (iDesc) iDesc.value = p.description || ''; 
                         iBarcode.value = p.barcode || ''; 
                         this.populateProductCategorySelect(p.category || 'Umum');
                         iPrice.value = p.price; 
@@ -7401,7 +7790,8 @@ exportDashboard(type) {
                     }
                 } else {
                     title.innerText = prefillBarcode ? "Tambah Produk Baru (Scan)" : "Tambah Produk"; 
-                    iName.value = ""; 
+                    iName.value = "";
+                    if (iDesc) iDesc.value = ""; 
                     iBarcode.value = prefillBarcode || ""; 
                     this.populateProductCategorySelect('');
                     iPrice.value = ""; 
@@ -7559,6 +7949,7 @@ exportDashboard(type) {
                 
                 // 1. Ambil Data Dasar
                 const name = document.getElementById('input-prod-name').value;
+                const description = String(document.getElementById('input-prod-description')?.value || '').trim();
                 const barcode = document.getElementById('input-prod-barcode').value.trim();
                 const inlineBox = document.getElementById('inline-new-category-box');
                 const inlineInput = document.getElementById('input-new-category-inline');
@@ -7635,7 +8026,8 @@ exportDashboard(type) {
                         };
                 const p = {
                     id: this.state.editingProductId || `PRD-${Date.now()}`,
-                    name: name.trim(), 
+                    name: name.trim(),
+                    description,
                     barcode, 
                     category: cat, 
                     price, 
@@ -8293,9 +8685,9 @@ exportDashboard(type) {
                     <div><label class="block text-xs font-bold text-gray-500 mb-1">Rekening</label><input type="text" id="set-bank" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 outline-none" value="${this.escapeHtml(this.state.bankAccount)}"></div>
                     
                     <div class="pt-2 border-t mt-2 flex gap-4 items-center">
-                        <button type="button" onclick="app.pickImage('logo')" class="w-12 h-12 bg-gray-100 hover:bg-blue-50 rounded overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Logo Aplikasi">
-                            <img id="logo-prev" src="${this.state.appLogo||''}" class="${this.state.appLogo?'':'hidden'} w-full h-full object-cover">
-                            <i class="fa-solid fa-image text-gray-400 ${this.state.appLogo?'hidden':''}" id="logo-hold"></i>
+                        <button type="button" onclick="app.pickImage('logo')" class="relative w-12 h-12 bg-gray-100 hover:bg-blue-50 rounded-lg overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Logo Aplikasi">
+                            <img id="logo-prev" src="${this.state.appLogo||''}" class="${this.state.appLogo?'':'hidden'} w-full h-full object-cover" alt="Logo Aplikasi">
+                            <i class="fa-solid fa-image text-gray-400 ${this.state.appLogo?'hidden !hidden':''}" style="${this.state.appLogo?'display:none;':''}" id="logo-hold"></i>
                         </button>
                         <div class="flex-1 min-w-0">
                             <label class="text-xs font-bold text-gray-500 block">Logo Aplikasi</label>
@@ -8310,9 +8702,9 @@ exportDashboard(type) {
                     </div>
 
                     <div class="pt-2 border-t mt-2 flex gap-4 items-center">
-                        <button type="button" onclick="app.pickImage('qris')" class="w-12 h-12 bg-gray-100 hover:bg-blue-50 rounded overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Gambar QRIS">
-                            <img id="qris-prev" src="${this.state.qrisImage||''}" class="${this.state.qrisImage?'':'hidden'} w-full h-full object-cover">
-                            <i class="fa-solid fa-qrcode text-gray-400 ${this.state.qrisImage?'hidden':''}" id="qris-hold"></i>
+                        <button type="button" onclick="app.pickImage('qris')" class="relative w-12 h-12 bg-white hover:bg-blue-50 rounded-lg overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Gambar QRIS">
+                            <img id="qris-prev" src="${this.state.qrisImage||''}" class="${this.state.qrisImage?'':'hidden'} w-full h-full object-contain p-0.5" alt="Kode QRIS">
+                            <i class="fa-solid fa-qrcode text-gray-400 ${this.state.qrisImage?'hidden !hidden':''}" style="${this.state.qrisImage?'display:none;':''}" id="qris-hold"></i>
                         </button>
                         <div class="flex-1 min-w-0">
                             <label class="text-xs font-bold text-gray-500 block">Kode QRIS</label>
@@ -8496,7 +8888,7 @@ exportDashboard(type) {
                     const prevEl = document.getElementById('logo-prev');
                     const holdEl = document.getElementById('logo-hold');
                     if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
-                    if (holdEl) holdEl.classList.add('hidden');
+                    if (holdEl) { holdEl.classList.add('hidden', '!hidden'); holdEl.style.display = 'none'; }
                     this.updateAppIdentity();
                     updateData = { key: 'appLogo', value: base64 };
                 }
@@ -8507,7 +8899,7 @@ exportDashboard(type) {
                     const prevEl = document.getElementById('qris-prev');
                     const holdEl = document.getElementById('qris-hold');
                     if (prevEl) { prevEl.src = base64; prevEl.classList.remove('hidden'); }
-                    if (holdEl) holdEl.classList.add('hidden');
+                    if (holdEl) { holdEl.classList.add('hidden', '!hidden'); holdEl.style.display = 'none'; }
                     updateData = { key: 'qrisImage', value: base64 };
                 }
                 else if (type === 'receipt_logo') {
@@ -8539,7 +8931,7 @@ exportDashboard(type) {
                     const imgPrev = document.getElementById('rcpt-logo-prev');
                     const iconHold = document.getElementById('rcpt-logo-hold');
                     if (imgPrev) { imgPrev.src = base64; imgPrev.classList.remove('hidden'); }
-                    if (iconHold) iconHold.classList.add('hidden');
+                    if (iconHold) { iconHold.classList.add('hidden', '!hidden'); iconHold.style.display = 'none'; }
                     if (this.state.currentMode === 'admin') {
                         this.switchAdminTab('settings_receipt');
                     }
@@ -8595,7 +8987,8 @@ exportDashboard(type) {
                     this.state.appSettingsUpdatedAt = Date.now();
                     try { localStorage.removeItem('appLogo'); } catch {}
                     document.getElementById('logo-prev')?.classList.add('hidden'); 
-                    document.getElementById('logo-hold')?.classList.remove('hidden');
+                    const logoHoldEl = document.getElementById('logo-hold');
+                    if (logoHoldEl) { logoHoldEl.classList.remove('hidden', '!hidden'); logoHoldEl.style.display = ''; }
                     this.updateAppIdentity();
                     settingUpdate = { key: 'appLogo', value: '' };
                 } else if (type === 'qris') {
@@ -8603,7 +8996,8 @@ exportDashboard(type) {
                     this.state.appSettingsUpdatedAt = Date.now();
                     try { localStorage.removeItem('qrisImage'); } catch {}
                     document.getElementById('qris-prev')?.classList.add('hidden'); 
-                    document.getElementById('qris-hold')?.classList.remove('hidden');
+                    const qrisHoldEl = document.getElementById('qris-hold');
+                    if (qrisHoldEl) { qrisHoldEl.classList.remove('hidden', '!hidden'); qrisHoldEl.style.display = ''; }
                     settingUpdate = { key: 'qrisImage', value: '' };
                 } else if (type === 'receipt_logo') {
                     const branchId = this.state.selectedReceiptBranchId || '__global__';
@@ -8629,7 +9023,8 @@ exportDashboard(type) {
                         this.state.appSettingsUpdatedAt = Date.now();
                         try { localStorage.setItem('receiptConfig', JSON.stringify(this.state.receiptConfig)); } catch {}
                         document.getElementById('rcpt-logo-prev')?.classList.add('hidden'); 
-                        document.getElementById('rcpt-logo-hold')?.classList.remove('hidden');
+                        const rcptHoldEl = document.getElementById('rcpt-logo-hold');
+                        if (rcptHoldEl) { rcptHoldEl.classList.remove('hidden', '!hidden'); rcptHoldEl.style.display = ''; }
                         settingUpdate = { key: 'receiptConfig', value: JSON.stringify(this.state.receiptConfig) };
                         if (this.state.currentMode === 'admin') this.switchAdminTab('settings_receipt');
                     }
@@ -8982,9 +9377,9 @@ exportDashboard(type) {
                 <h4 class="font-bold text-gray-700 mb-4">Edit Konten ${targetStore ? `(${this.escapeHtml(targetStore.name)})` : '(Default)'}</h4>
                 <div class="space-y-4">
                     <div class="pb-4 border-b border-gray-100 flex gap-4 items-center">
-                        <button type="button" onclick="app.pickImage('receipt_logo')" class="w-12 h-12 bg-gray-50 hover:bg-blue-50 rounded overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Logo Struk">
-                            <img id="rcpt-logo-prev" src="${effectiveCfg.logo||''}" class="${effectiveCfg.logo?'':'hidden'} w-full h-full object-contain">
-                            <i class="fa-solid fa-image text-gray-400 ${effectiveCfg.logo?'hidden':''}" id="rcpt-logo-hold"></i>
+                        <button type="button" onclick="app.pickImage('receipt_logo')" class="relative w-12 h-12 bg-gray-50 hover:bg-blue-50 rounded-lg overflow-hidden flex items-center justify-center border border-gray-200 hover:border-blue-400 shrink-0 transition cursor-pointer" title="Pilih Logo Struk">
+                            <img id="rcpt-logo-prev" src="${effectiveCfg.logo||''}" class="${effectiveCfg.logo?'':'hidden'} w-full h-full object-contain p-0.5" alt="Logo Struk">
+                            <i class="fa-solid fa-image text-gray-400 ${effectiveCfg.logo?'hidden !hidden':''}" style="${effectiveCfg.logo?'display:none;':''}" id="rcpt-logo-hold"></i>
                         </button>
                         <div class="flex-1 min-w-0">
                             <label class="text-xs font-bold text-gray-500 block">Logo Struk</label>
@@ -9095,59 +9490,6 @@ exportDashboard(type) {
 // STORAGE & API SETTINGS (BARU) ---
             // --- 9. STORAGE & API SETTINGS (DIPERBARUI) ---
 renderStorageSettings(container) {
-    // 1. Ambil data real
-    const currentTrx = this.state.transactions.length;
-    
-    // 2. Ambil settingan profil dari LocalStorage (Default: Mid Range)
-    const savedProfile = localStorage.getItem('nusapos_device_profile') || 'mid';
-    let dbMax = 10000;
-    let dbWarn = 7000;
-    let infoText = "Rekomendasi untuk HP standar.";
-
-    // 3. Tentukan Limit berdasarkan Profil
-    if (savedProfile === 'low') { 
-        dbMax = 5000; dbWarn = 3000; 
-        infoText = "Mode hemat memori untuk HP Entry Level.";
-    } else if (savedProfile === 'high') { 
-        dbMax = 20000; dbWarn = 15000; 
-        infoText = "Mode performa tinggi untuk Flagship/PC.";
-    }
-
-    // 4. Hitung Persentase & Tema Warna
-    const usagePercent = Math.min(100, Math.round((currentTrx / dbMax) * 100));
-    let theme = {
-        bar: 'bg-gradient-to-r from-emerald-400 to-emerald-500',
-        iconBg: 'bg-emerald-50 text-emerald-600',
-        badge: 'bg-emerald-100 text-emerald-700 border-emerald-200',
-        text: 'Sehat & Aman',
-        icon: 'fa-database',
-        border: 'border-gray-200',
-        shadow: 'shadow-sm'
-    };
-
-    if (currentTrx > dbMax) {
-        theme = {
-            bar: 'bg-gradient-to-r from-red-500 to-red-600',
-            iconBg: 'bg-red-50 text-red-600',
-            badge: 'bg-red-100 text-red-700 border-red-200',
-            text: 'KRITIS (Penuh)',
-            icon: 'fa-triangle-exclamation',
-            border: 'border-red-200 ring-4 ring-red-50',
-            shadow: 'shadow-lg shadow-red-100'
-        };
-    } else if (currentTrx > dbWarn) {
-        theme = {
-            bar: 'bg-gradient-to-r from-amber-400 to-amber-500',
-            iconBg: 'bg-amber-50 text-amber-600',
-            badge: 'bg-amber-100 text-amber-700 border-amber-200',
-            text: 'Perlu Perhatian',
-            icon: 'fa-circle-exclamation',
-            border: 'border-amber-200',
-            shadow: 'shadow-md shadow-amber-50'
-        };
-    }
-
-// 5. Render HTML (Admin-only Penyimpanan & Backup — tanpa Google Apps Script)
 const linkState = this.state.lastDriveLinkState || null;
 const driveEmailText = linkState?.googleEmail
     ? `Terhubung: ${this.escapeHtml(linkState.googleEmail)}`
@@ -9164,11 +9506,8 @@ container.innerHTML += `
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 mt-8 md:mt-0">
         <div>
             <h3 class="text-xl md:text-2xl font-bold text-gray-800">Penyimpanan &amp; Backup</h3>
-            <p class="text-xs text-gray-500 mt-0.5">Khusus Admin • Kelola backup Google Drive pemilik usaha, kapasitas perangkat, dan reset data lokal.</p>
+            <p class="text-xs text-gray-500 mt-0.5">Khusus Admin • Kelola backup Google Drive pemilik usaha dan reset database lokal perangkat.</p>
         </div>
-        <button onclick="app.openManual()" class="w-full sm:w-auto px-4 py-2.5 bg-white border border-blue-200 text-blue-600 rounded-xl font-bold text-xs shadow-sm hover:bg-blue-50 flex items-center justify-center gap-2 transition-all">
-            <i class="fa-solid fa-book-open"></i> Buka Buku Panduan
-        </button>
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-5xl items-start">
@@ -9188,7 +9527,7 @@ container.innerHTML += `
                     <span id="admin-gdrive-status" class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold border border-emerald-200">${driveStatusText}</span>
                 </div>
                 <p class="text-xs text-gray-600 leading-relaxed mb-5">
-                    Cadangkan seluruh database usaha ke folder pribadi <strong>NUSAPOS_Backups</strong> di Google Drive pemilik saat online, pulihkan data di perangkat baru, atau ekspor file backup terverifikasi SHA-256 secara offline.
+                    Cadangkan seluruh database usaha (termasuk data bahan baku, resep HPP, ramal belanja, dan transaksi cabang) ke folder pribadi <strong>NUSAPOS_Backups</strong> di Google Drive pemilik saat online, pulihkan data di perangkat baru, atau ekspor file backup terverifikasi SHA-256 secara offline.
                 </p>
             </div>
             <div class="flex flex-col sm:flex-row gap-2.5">
@@ -9203,68 +9542,25 @@ container.innerHTML += `
             </div>
         </div>
 
-        <div class="space-y-6">
-            <div class="bg-white rounded-2xl ${theme.shadow} border ${theme.border} p-5 transition-all duration-300 relative overflow-hidden group">
-                <div class="flex justify-between items-start mb-5 relative z-10">
-                    <div class="flex items-center gap-4">
-                        <div class="w-12 h-12 rounded-xl ${theme.iconBg} flex items-center justify-center transition-colors duration-300">
-                            <i class="fa-solid ${theme.icon} text-xl"></i>
-                        </div>
-                        <div>
-                            <p class="text-xs font-bold text-gray-400 uppercase tracking-wide mb-0.5">Penyimpanan Perangkat</p>
-                            <h4 class="font-bold text-gray-700">Kapasitas Transaksi</h4>
-                        </div>
+        <div class="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm flex flex-col justify-between gap-5">
+            <div>
+                <div class="flex items-center gap-3 mb-3">
+                    <div class="w-12 h-12 rounded-xl bg-red-50 flex items-center justify-center text-red-600 shrink-0">
+                        <i class="fa-solid fa-rotate-left text-xl"></i>
                     </div>
-                    <div class="px-3 py-1 rounded-full text-xs font-bold border ${theme.badge} transition-all duration-300 flex items-center gap-1.5">
-                        <div class="w-1.5 h-1.5 rounded-full bg-current animate-pulse"></div>
-                        ${theme.text}
+                    <div>
+                        <h4 class="font-bold text-gray-800">Reset Database Perangkat</h4>
+                        <p class="text-xs text-gray-500 mt-0.5">Pembersihan data uji coba lokal</p>
                     </div>
                 </div>
-
-                <div class="relative z-10">
-                    <div class="flex justify-between text-xs font-medium text-gray-500 mb-2">
-                        <span>Terpakai: ${currentTrx.toLocaleString()}</span>
-                        <span class="${currentTrx > dbWarn ? 'font-bold text-gray-800' : ''}">${usagePercent}%</span>
-                    </div>
-                    <div class="h-3 w-full bg-gray-100 rounded-full overflow-hidden shadow-inner">
-                        <div class="h-full ${theme.bar} progress-bar relative" style="width: ${usagePercent}%">
-                            <div class="absolute top-0 left-0 w-full h-full bg-white opacity-20 animate-shimmer transform -skew-x-12 origin-left"></div>
-                        </div>
-                    </div>
-                    <p class="text-[10px] text-gray-400 mt-2 text-right">Maksimal rekomendasi: ${dbMax.toLocaleString()} data</p>
-                </div>
+                <p class="text-xs text-gray-500 leading-relaxed">
+                    Hapus riwayat transaksi (atau bersihkan sekalian data produk uji coba) langsung pada database lokal perangkat ini.
+                </p>
             </div>
 
-            <div class="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm">
-                <div class="flex items-center justify-between mb-3">
-                    <h4 class="font-bold text-gray-700 text-sm">Profil Perangkat</h4>
-                    <i class="fa-solid fa-mobile-screen text-gray-300"></i>
-                </div>
-                
-                <select onchange="app.changeDeviceProfile(this.value)" class="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-lg text-sm font-bold text-gray-700 outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
-                    <option value="low" ${savedProfile === 'low' ? 'selected' : ''}>Entry Level (RAM 2-3 GB)</option>
-                    <option value="mid" ${savedProfile === 'mid' ? 'selected' : ''}>Mid Range (RAM 4-6 GB)</option>
-                    <option value="high" ${savedProfile === 'high' ? 'selected' : ''}>Flagship / PC (RAM 8GB+)</option>
-                </select>
-
-                <div class="mt-3 flex gap-2 items-start bg-blue-50 p-2 rounded-lg border border-blue-100">
-                     <i class="fa-solid fa-circle-info text-blue-500 mt-0.5 text-xs"></i>
-                     <p class="text-[11px] text-blue-800 leading-tight">${infoText}</p>
-                </div>
-            </div>
-
-            <div class="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div class="flex-1">
-                    <h4 class="text-sm font-bold text-gray-800">Reset Database Perangkat</h4>
-                    <p class="text-xs text-gray-500 mt-1 leading-relaxed">
-                        Hapus riwayat transaksi (atau bersihkan sekalian data produk uji coba) langsung pada database lokal perangkat ini.
-                    </p>
-                </div>
-
-                <button type="button" onclick="app.resetDatabaseTotal()" class="px-4 py-2.5 bg-white border border-red-200 text-red-600 rounded-xl text-xs font-bold hover:bg-red-50 hover:border-red-300 transition-colors shrink-0">
-                    Kosongkan Data
-                </button>
-            </div>
+            <button type="button" onclick="app.resetDatabaseTotal()" class="w-full sm:w-auto self-start px-4 py-2.5 bg-white border border-red-200 text-red-600 rounded-xl text-xs font-bold hover:bg-red-50 hover:border-red-300 transition-colors shrink-0">
+                Kosongkan Data
+            </button>
         </div>
     </div> `;
     }, 
@@ -9517,17 +9813,21 @@ renderProducts(productsToRender = this.state.products) {
     const footer = this.escapeHtml(rcpt?.footer || "Terima Kasih");
     const date = new Date(trx.date).toLocaleString('id-ID');
 
+    const htmlOrderTypes = Array.from(new Set((trx.items || []).map(it => String(it.orderType || 'dine-in').toLowerCase().includes('take') ? 'TAKE AWAY' : 'DINE IN')));
+    const htmlOrderTypeSummary = htmlOrderTypes.join(' & ') || 'DINE IN';
+
     // Render Item Belanja
     let itemsHtml = trx.items.map(i => { 
         const total = (i.price * i.qty) - (i.voucher || 0); 
+        const taTag = i.orderType === 'take-away' ? ' [TA]' : '';
         const note = i.notes ? `<div class="text-[9px] italic text-gray-500">(Note: ${this.escapeHtml(i.notes)})</div>` : '';
-        return `<div class="flex justify-between mb-0.5"><span>${this.escapeHtml(i.name)} x${i.qty}</span><span>${total.toLocaleString()}</span></div>${note}`; 
+        return `<div class="flex justify-between mb-0.5"><span>${this.escapeHtml(i.name + taTag)} x${i.qty}</span><span>${total.toLocaleString()}</span></div>${note}`; 
     }).join('');
 
     // Render Item Dapur
     let kitchenHtml = trx.items.map(i => 
         `<div class="border-b border-dashed border-gray-400 py-1">
-            <div class="font-bold text-sm">${i.qty}x ${this.escapeHtml(i.name)}</div>
+            <div class="font-bold text-sm">${i.qty}x ${this.escapeHtml(i.name)}${i.orderType === 'take-away' ? ' [TAKE AWAY]' : ''}</div>
             ${i.notes ? `<div class="italic font-bold">** ${this.escapeHtml(i.notes)}</div>` : ''}
         </div>`
     ).join('');
@@ -9555,6 +9855,7 @@ renderProducts(productsToRender = this.state.products) {
                 <p>ID: ${this.escapeHtml(trx.id)}</p>
                 <p>Tgl: ${this.escapeHtml(date)}</p>
                 <p>Kasir: ${this.escapeHtml(trx.cashier)}</p>
+                <p>Tipe: ${this.escapeHtml(htmlOrderTypeSummary)}</p>
             </div>
             
             <p class="my-1">--------------------------------</p>
@@ -9580,7 +9881,7 @@ renderProducts(productsToRender = this.state.products) {
             <div class="border-2 border-black inline-block p-1 mb-2 font-bold text-lg">ORDER DAPUR</div>
             <div class="text-left">
                 <p class="font-bold">Meja/Cust: ${this.escapeHtml(trx.customer)}</p>
-                <p>Tipe: ${this.escapeHtml((trx.items[0]?.orderType || 'Dine-In').toUpperCase())}</p>
+                <p>Tipe: ${this.escapeHtml(htmlOrderTypeSummary)}</p>
             </div>
             <div class="text-left mt-2">
                 ${kitchenHtml}
@@ -10438,6 +10739,191 @@ showToast(message, type = 'info') {
                 });
             },
            
+            setGuideSubTab(subTab) {
+                this.state.guideActiveSubTab = subTab || 'kasir';
+                const container = document.getElementById('admin-content-area');
+                if (container && this.state.activeAdminTab === 'guide') {
+                    const toggleBtn = `<button onclick="app.toggleAdminSidebar()" aria-label="Buka Menu Admin" class="md:hidden fixed top-4 left-4 z-10 w-10 h-10 bg-white rounded-full shadow-lg flex items-center justify-center text-gray-600 border border-gray-200"><i class="fa-solid fa-bars"></i></button>`;
+                    container.innerHTML = toggleBtn;
+                    this.renderAdminGuide(container);
+                }
+            },
+
+            renderAdminGuide(container) {
+                const activeSub = this.state.guideActiveSubTab || 'kasir';
+                const guideTabs = [
+                    {
+                        id: 'kasir',
+                        label: 'Kasir & Shift',
+                        icon: 'fa-cash-register',
+                        sections: [
+                            {
+                                title: '1. Membuka & Menutup Shift Kasir',
+                                badge: 'Wajib Sebelum Jualan',
+                                steps: [
+                                    'Masuk ke menu <b>Shift</b> di layar kasir lalu klik tombol <b>Mulai Shift</b>.',
+                                    'Masukkan jumlah modal awal uang tunai di laci kasir, lalu simpan.',
+                                    'Saat toko tutup, buka menu <b>Shift</b> kembali lalu klik <b>Akhiri Shift</b> untuk menghitung total uang laci dan mencetak laporan mutasi shift.',
+                                ],
+                            },
+                            {
+                                title: '2. Melayani Transaksi & Split Bill',
+                                badge: 'Operasional Harian',
+                                steps: [
+                                    'Ketuk menu/produk yang dipesan pelanggan (atau scan barcode produk).',
+                                    'Ketuk item di keranjang sebelah kanan bila ingin mengubah jumlah, memberi catatan, atau memakai voucher diskon.',
+                                    'Jika pelanggan ingin membayar terpisah dalam satu meja, aktifkan tombol <b>Split Bill</b>, centang item yang dibayar lebih dulu, lalu klik <b>Bayar</b>.',
+                                    'Pilih metode pembayaran (Tunai, QRIS, Transfer, atau lainnya), lalu selesaikan transaksi.',
+                                ],
+                            },
+                            {
+                                title: '3. Pembatalan Transaksi (Approval Batal)',
+                                badge: 'Keamanan Kasir',
+                                steps: [
+                                    'Kasir dapat mengajukan pembatalan transaksi dari riwayat transaksi.',
+                                    'Admin menyetujui pembatalan lewat tab <b>Approval Batal</b>. Stok produk akan otomatis dikembalikan ke cabang transaksi tersebut tanpa terhitung ganda.',
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        id: 'produk',
+                        label: 'Produk, Barcode & Bahan',
+                        icon: 'fa-box-open',
+                        sections: [
+                            {
+                                title: '1. Kelola Produk & Import Excel (.xlsx)',
+                                badge: 'Inventori Produk',
+                                steps: [
+                                    'Buka tab <b>Inventori Produk</b> untuk menambah menu satu per satu atau mengubah stok &amp; harga.',
+                                    'Untuk input banyak produk sekaligus, klik <b>Template</b> untuk mengunduh file Excel (<code>.xlsx</code>) dengan kolom: <code>Nama, Deskripsi, Barcode, Kategori, Harga, Stok, Cabang</code>.',
+                                    'Isi file Excel tersebut lalu klik <b>Import</b> agar seluruh produk langsung masuk ke database.',
+                                ],
+                            },
+                            {
+                                title: '2. Deskripsi Menu & Cetak Label Barcode 58mm',
+                                badge: 'Label & Thermal',
+                                steps: [
+                                    'Klik ikon <b>Printer Ungu</b> pada produk untuk membuka pratinjau label barcode.',
+                                    'Anda dapat mengisi kolom <b>Deskripsi</b> langsung di modal label—perubahan akan tersimpan otomatis dan ikut muncul di label.',
+                                    'Urutan tampilan label: <b>Nama Toko &rarr; Nama Menu &rarr; Deskripsi &rarr; Harga &rarr; Barcode</b>.',
+                                ],
+                            },
+                            {
+                                title: '3. Database Bahan Baku, Resep & HPP',
+                                badge: 'Bahan & HPP',
+                                steps: [
+                                    'Masukkan seluruh bahan baku beserta harga beli kemasan dan konversi satuan pakai di menu <b>Bahan &amp; HPP &rarr; Database Bahan</b>.',
+                                    'Susun komposisi menu di <b>Resep &amp; HPP</b>. Saat disimpan, HPP otomatis dihitung dan menu dapat langsung tampil di <b>Inventori Produk</b> kasir.',
+                                    'Pantau bahan baku yang menipis atau habis langsung dari card <b>Stok Bahan Baku Menipis / Habis</b> di halaman <b>Dashboard</b>.',
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        id: 'cabang',
+                        label: 'Multi-Cabang & Backup',
+                        icon: 'fa-code-branch',
+                        sections: [
+                            {
+                                title: '1. Mengelola Banyak Cabang & Tarik Data Cabang',
+                                badge: 'Multi-Cabang',
+                                steps: [
+                                    'Atur daftar cabang dan akun login masing-masing kasir cabang di menu <b>Toko &amp; Akun</b>.',
+                                    'Di menu <b>Database Bahan</b> atau <b>Resep &amp; HPP</b>, gunakan tombol <b>Tarik Cabang Lain</b> untuk menyalin data bahan/menu dari cabang lain (atau Master GENERAL), lalu klik <b>Simpan Data</b>.',
+                                    'Gunakan tab <b>Pantau Cabang</b> untuk melihat omzet, shift aktif, dan stok seluruh cabang dari Google Drive secara terpusat.',
+                                ],
+                            },
+                            {
+                                title: '2. Sinkronisasi Lokal & Backup Google Drive',
+                                badge: 'Offline-First',
+                                steps: [
+                                    'Setiap transaksi dan perubahan stok langsung tersimpan aman di perangkat (HP/Tablet) meskipun internet mati.',
+                                    'Jika beberapa kasir dalam 1 cabang terhubung ke Wi-Fi / Hotspot yang sama, perubahan stok akan disinkronkan secara cepat antar perangkat.',
+                                    'Saat online, aplikasi otomatis melakukan backup ke <b>Google Drive (NUSAPOS_Backups)</b> di latar belakang sehingga data siap dipulihkan kapan saja.',
+                                ],
+                            },
+                        ],
+                    },
+                    {
+                        id: 'printer',
+                        label: 'Printer & Perangkat',
+                        icon: 'fa-print',
+                        sections: [
+                            {
+                                title: '1. Menghubungkan Printer Thermal Bluetooth 58mm',
+                                badge: 'Bluetooth ESC/POS',
+                                steps: [
+                                    'Nyalakan printer thermal dan lakukan pairing Bluetooth terlebih dahulu melalui pengaturan HP/Tablet.',
+                                    'Di aplikasi NusaPOS, klik indikator status / ikon Bluetooth di pojok kiri bawah, lalu pilih <b>Cari Printer</b> dan pilih nama printer Anda.',
+                                    'Gunakan tombol <b>Format Struk</b> di sidebar Admin untuk mengatur logo, header, dan footer struk per cabang.',
+                                ],
+                            },
+                            {
+                                title: '2. Menjaga Performa & Penyimpanan Perangkat',
+                                badge: 'Perawatan',
+                                steps: [
+                                    'Cek kapasitas penyimpanan lokal secara berkala di menu <b>Penyimpanan &amp; Backup</b>.',
+                                    'Sebelum mengosongkan riwayat transaksi lama pada perangkat, pastikan backup Google Drive sudah berstatus hijau / terbaru.',
+                                ],
+                            },
+                        ],
+                    },
+                ];
+
+                const currentTab = guideTabs.find(t => t.id === activeSub) || guideTabs[0];
+
+                container.innerHTML += `
+                    <div class="max-w-5xl mx-auto space-y-6 mt-8 md:mt-0 pb-10">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                            <div>
+                                <h3 class="text-xl md:text-2xl font-bold text-slate-900">Panduan Penggunaan NusaPOS</h3>
+                                <p class="text-xs text-slate-500 mt-0.5">Tata cara lengkap penggunaan aplikasi kasir, stok, multi-cabang, dan backup.</p>
+                            </div>
+                            <a href="https://instagram.com/nusapos.app" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-xs font-bold shadow-sm hover:opacity-95 transition self-start sm:self-auto">
+                                <i class="fa-brands fa-instagram text-sm"></i>
+                                <span>Hubungi Developer: @nusapos.app</span>
+                            </a>
+                        </div>
+
+                        <div class="bg-white border border-slate-200 rounded-2xl p-1.5 flex items-center gap-1.5 overflow-x-auto">
+                            ${guideTabs.map(t => `
+                                <button type="button" onclick="app.setGuideSubTab('${t.id}')" class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 transition cursor-pointer ${t.id === currentTab.id ? 'bg-[#105BFF] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
+                                    <i class="fa-solid ${t.icon}"></i>
+                                    <span>${t.label}</span>
+                                </button>
+                            `).join('')}
+                        </div>
+
+                        <div class="space-y-4">
+                            ${currentTab.sections.map(sec => `
+                                <div class="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs">
+                                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                                        <h4 class="font-bold text-slate-900 text-sm sm:text-base">${sec.title}</h4>
+                                        <span class="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-50 text-[#105BFF] border border-blue-100">${sec.badge}</span>
+                                    </div>
+                                    <ol class="list-decimal pl-5 space-y-2 text-xs sm:text-sm text-slate-600 leading-relaxed">
+                                        ${sec.steps.map(step => `<li>${step}</li>`).join('')}
+                                    </ol>
+                                </div>
+                            `).join('')}
+                        </div>
+
+                        <div class="bg-slate-900 text-white rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                            <div>
+                                <p class="text-xs font-bold uppercase tracking-wider text-blue-300">Kontak Resmi Developer</p>
+                                <h4 class="text-base font-bold mt-0.5">Butuh bantuan teknis, setup cabang, atau konsultasi?</h4>
+                                <p class="text-xs text-slate-300 mt-1">Kirim pesan langsung melalui Instagram resmi NusaPOS.</p>
+                            </div>
+                            <a href="https://instagram.com/nusapos.app" target="_blank" rel="noopener noreferrer" class="px-4 py-2.5 rounded-xl bg-white text-slate-900 font-bold text-xs inline-flex items-center gap-2 hover:bg-blue-50 transition shrink-0 self-start sm:self-auto">
+                                <i class="fa-brands fa-instagram text-pink-600 text-base"></i>
+                                <span>@nusapos.app</span>
+                            </a>
+                        </div>
+                    </div>
+                `;
+            },
+
 	    // --- FITUR BUKU PANDUAN (MANUAL BOOK) ---
            // --- FITUR BUKU PANDUAN (LENGKAP) ---
             manualData: [
@@ -10519,7 +11005,7 @@ showToast(message, type = 'info') {
                         <p class="text-gray-600 mb-2">Hanya bisa diakses di <b>Mode Admin</b>.</p>
                         <ul class="list-disc pl-4 space-y-2 text-gray-600">
                             <li><b>Tambah Manual:</b> Klik tombol "Tambah" di menu Inventori Produk.</li>
-                            <li><b>Import Excel:</b> Gunakan fitur Import untuk upload banyak produk sekaligus via file CSV. Format: <code>Nama, Kategori, Harga</code>.</li>
+                            <li><b>Import Excel:</b> Gunakan fitur Import untuk upload banyak produk sekaligus via file Excel (<code>.xlsx</code>). Format kolom: <code>Nama, Deskripsi, Barcode, Kategori, Harga, Stok, Cabang</code>.</li>
                             <li><b>Hapus:</b> Klik ikon sampah pada produk yang ingin dihapus.</li>
                         </ul>`
                 },
